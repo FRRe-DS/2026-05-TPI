@@ -1076,8 +1076,21 @@ Trabajado en la rama `contrato-g12-eventos-keycloak` (1/12).
 en memoria, en verde; contratos válidos. Nuevos: `eventos.spec.ts` (la forma de cada evento) y
 `autenticacion.guard.spec.ts`, que genera un par de claves RSA como Keycloak, publica un JWKS falso
 y firma tokens reales (usuario, servicio, otro emisor, vencido, otra clave, HS256, Keycloak caído,
-rotación de claves). Falta probarlo contra el Keycloak compartido real y correr `npm run test:infra`
-con Docker.
+rotación de claves).
+
+**Prueba con todo real** (Docker: imagen `ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak`, PostgreSQL,
+Redis y RabbitMQ; M6 con `AUTENTICACION=keycloak`):
+- `npm run test:infra`: 83 de 83 en verde.
+- Viaje de punta a punta con tokens pedidos a Keycloak: M5 (`grupo-04`, client credentials) crea
+  el viaje → `201`; `cliente1` intenta el arribo → `403`; `conductor1` arribo, inicio con QR y
+  finalización → `200`; `cliente1` consulta y `operador1` ve el historial → `200`; sin token o con
+  la firma alterada → `401`. Una cola enlazada a `trip.#` en `m6.events` recibió `trip.created`,
+  `trip.arrived`, `trip.started` y `trip.completed`, en orden y con el formato del contrato.
+- **Lo que encontró la prueba real** (los tests con un JWKS simulado no lo veían): todos los tokens
+  de Keycloak daban `401`. `@nestjs/jwt` usa primero el `secret` del módulo (`JWT_SECRETO`, que el
+  `.env` de ejemplo trae) e ignoraba la clave pública. Se pasa la clave en `secret` y hay un test de
+  regresión con el secreto configurado. También se fijó `AUTENTICACION=secreto` en el entorno de los
+  tests, que se rompían si el `.env` local estaba en modo keycloak.
 
 ## Problemas que aparecieron al probar y cómo se resolvieron
 
@@ -1096,6 +1109,8 @@ con Docker.
 | RabbitMQ rechazaba al usuario `guest` desde el contenedor del servicio | `guest` sólo puede conectarse desde la misma máquina | En docker compose se crea el usuario `m6` / `m6` |
 | `docker stop` tardaba 10 s y mataba el proceso | Node no cerraba la app al recibir SIGTERM | `app.enableShutdownHooks()` en `main.ts` |
 | GitHub rechazó un push ("Push cannot contain secrets") | Falso positivo: tomó un UUID de ejemplo escrito después de la palabra "token" como si fuera un token de npm | Se reemplazó el ejemplo por `<conductorId>`. |
+| Con `AUTENTICACION=keycloak`, todo token real de Keycloak daba `401` | `@nestjs/jwt` prioriza el `secret` del módulo (`JWT_SECRETO`) sobre la `publicKey` que se le pasa al verificar | La clave pública se pasa en `secret`; test de regresión con el secreto configurado (paso 25). |
+| Con el `.env` en modo keycloak, 52 tests de integración daban `401` | Los tests leen el `.env` local y firman sus tokens con el secreto | `test/entorno.ts` fija `AUTENTICACION=secreto` y vacía `JWT_EMISOR`. |
 
 ---
 
