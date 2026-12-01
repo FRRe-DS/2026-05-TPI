@@ -86,6 +86,21 @@ Así la cola recibe todos los eventos de M6, como lo haría el módulo de otro g
 
 ---
 
+## La forma rápida: `npm run demo`
+
+Todo lo de la sección "La demo" se puede correr de una vez, con los tokens pedidos solos:
+
+```powershell
+npm run demo                 # todo seguido; termina en "Todo dio lo esperado ✔"
+npm run demo -- --pausa      # se detiene antes de cada paso (Enter para seguir): para exponer
+npm run demo:resiliencia     # apaga RabbitMQ, muestra que M6 sigue y que los eventos no se pierden
+```
+
+El guion de la exposición (quién dice qué) está en [`guion-exposicion.md`](guion-exposicion.md).
+Las secciones de abajo explican cómo hacer cada paso a mano en Swagger.
+
+---
+
 ## Cómo pedir los tokens
 
 Cada pedido a M6 lleva un token. Se piden al Keycloak con:

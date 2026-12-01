@@ -67,6 +67,8 @@ no se tiene Node instalado. El servicio queda disponible en http://localhost:300
 | `npm run db:consola` | Abre `psql` dentro de la base, por ejemplo para `SELECT * FROM viajes;` |
 | `npm run token -- <ROL> [id]` | Genera un token de prueba (modo `secreto`) |
 | `npm run token:keycloak -- <usuario>` | Pide un token real al Keycloak compartido (`conductor1`, `cliente1`, `operador1`, `grupo-04`...) y lo copia al portapapeles |
+| `npm run demo` (`-- --pausa`) | Recorre el viaje completo contra M6, Keycloak, RabbitMQ, la base y Redis, y verifica cada respuesta |
+| `npm run demo:resiliencia` | Apaga RabbitMQ y muestra que M6 sigue atendiendo y que los eventos salen cuando vuelve |
 
 Para trabajar **sin Docker** se configuran `PERSISTENCIA=memoria`, `PUBLICADOR_EVENTOS=log` e
 `IDEMPOTENCIA=memoria` en `.env`. En ese modo los datos se pierden al reiniciar y los eventos se
@@ -86,7 +88,9 @@ Codespaces, desde la pestaña *Puertos*). El usuario y la clave son `m6` / `m6`.
 ### Cómo probar la API desde el navegador
 
 > **Demo completa con Keycloak, RabbitMQ y la base** (la de la presentación): ver
-> [`docs/guia-demo.md`](docs/guia-demo.md). Lo que sigue es la prueba rápida en modo `secreto`.
+> [`docs/guia-demo.md`](docs/guia-demo.md) y el guion para los 7 integrantes en
+> [`docs/guion-exposicion.md`](docs/guion-exposicion.md). Lo que sigue es la prueba rápida en modo
+> `secreto`.
 
 1. Con el servicio levantado, abrir la raíz (`http://localhost:3000/`, o la URL del puerto 3000 en
    Codespaces). Redirige a **`/docs`**, una página Swagger generada a partir del contrato OpenAPI.
