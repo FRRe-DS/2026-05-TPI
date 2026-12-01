@@ -236,6 +236,8 @@ describe('API de viajes (integración)', () => {
         updatedAt: expect.any(String),
         closure: { distanceKm: 4.2, durationSeconds: expect.any(Number) },
       });
+      // El viaje del test dura segundos: el contrato pide durationMinutes con mínimo 1, nunca 0.
+      expect(fin.body.durationMinutes).toBe(1);
 
       const history = await http.get(`/trips/${v.id}/history`).set('Authorization', v.cliente).expect(200);
       expect(history.body.transitions.map((t: { to: string }) => t.to)).toEqual([
