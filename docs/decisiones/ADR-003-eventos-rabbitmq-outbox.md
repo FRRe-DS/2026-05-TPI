@@ -15,7 +15,7 @@ Además, una caída del broker no debe bloquear los viajes (RNF-13).
 
 ## Decisión
 
-- **Broker:** RabbitMQ 3.13, con un exchange `movilidad.eventos` de tipo `topic`. Las routing keys
+- **Broker:** RabbitMQ 3.13, con un exchange `m6.events` de tipo `topic`. Las routing keys
   son las del contrato AsyncAPI.
 - **Patrón transactional outbox:**
   - el evento se inserta en la tabla `eventos_salientes` **dentro de la misma transacción** que el

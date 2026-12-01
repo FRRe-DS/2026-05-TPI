@@ -3,10 +3,14 @@ import { ChannelModel, ConfirmChannel, connect } from 'amqplib';
 import { SobreEvento } from '../aplicacion/eventos';
 import { PublicadorEventos } from '../aplicacion/puertos';
 
-export const EXCHANGE_EVENTOS = 'movilidad.eventos';
+/** Exchange del contrato compartido con el Grupo 12. Se puede cambiar con RABBITMQ_EXCHANGE. */
+export const EXCHANGE_EVENTOS = 'm6.events';
+
+/** Identifica a esta implementación de M6 en las propiedades del mensaje (no va en el cuerpo). */
+const APP_ID = 'm6-viajes-g05';
 
 /**
- * Publica los eventos en RabbitMQ (RNF-10), en el exchange `movilidad.eventos` de tipo topic.
+ * Publica los eventos en RabbitMQ (RNF-10), en el exchange `m6.events` de tipo topic.
  *
  * - Usa un "canal con confirmaciones": `publicar` termina recién cuando RabbitMQ confirma que
  *   recibió el mensaje. Si no confirma, falla, y el evento queda pendiente en la bandeja de salida.
@@ -23,6 +27,7 @@ export class PublicadorEventosRabbitMQ implements PublicadorEventos, OnApplicati
   constructor(
     private readonly url: string,
     private readonly timeoutMs = 5000,
+    private readonly exchange = EXCHANGE_EVENTOS,
   ) {}
 
   async publicar(evento: SobreEvento, routingKey: string): Promise<void> {
@@ -30,7 +35,7 @@ export class PublicadorEventosRabbitMQ implements PublicadorEventos, OnApplicati
     const contenido = Buffer.from(JSON.stringify(evento));
     const confirmado = new Promise<void>((resolver, rechazar) => {
       canal.publish(
-        EXCHANGE_EVENTOS,
+        this.exchange,
         routingKey,
         contenido,
         {
@@ -39,7 +44,7 @@ export class PublicadorEventosRabbitMQ implements PublicadorEventos, OnApplicati
           messageId: evento.eventId,
           correlationId: evento.correlationId,
           type: evento.eventType,
-          appId: evento.producer,
+          appId: APP_ID,
           timestamp: Math.floor(Date.parse(evento.occurredAt) / 1000),
         },
         (error) => (error ? rechazar(error) : resolver()),
@@ -80,11 +85,11 @@ export class PublicadorEventosRabbitMQ implements PublicadorEventos, OnApplicati
     const canal = await conexion.createConfirmChannel();
     canal.on('error', (error) => this.logger.warn(`Error del canal: ${String(error)}`));
     canal.on('close', olvidar);
-    await canal.assertExchange(EXCHANGE_EVENTOS, 'topic', { durable: true });
+    await canal.assertExchange(this.exchange, 'topic', { durable: true });
 
     this.conexion = conexion;
     this.canal = canal;
-    this.logger.log(`Conectado; publicando en el exchange ${EXCHANGE_EVENTOS}`);
+    this.logger.log(`Conectado; publicando en el exchange ${this.exchange}`);
     return canal;
   }
 }

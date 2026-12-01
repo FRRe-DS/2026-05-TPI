@@ -50,7 +50,7 @@ describe('API de viajes (integración)', () => {
   /** Hace correr al relevador (en los tests no corre solo) y devuelve lo publicado para ese viaje. */
   const eventosDe = async (tripId: string) => {
     await relevador.procesar();
-    return eventos.publicados.filter((e) => e.payload.tripId === tripId);
+    return eventos.publicados.filter((e) => e.tripId === tripId);
   };
 
   describe('infraestructura común', () => {
@@ -137,8 +137,8 @@ describe('API de viajes (integración)', () => {
       expect((await eventosDe(res.body.id))).toEqual([
         expect.objectContaining({
           eventType: 'TripCreated',
-          producer: 'm6-viajes',
-          payload: expect.objectContaining({ requestId: cuerpo.requestId, vehicleType: 'AUTO', tripVersion: 1 }),
+          tripId: res.body.id,
+          payload: expect.objectContaining({ requestId: cuerpo.requestId, vehicleType: 'AUTO' }),
         }),
       ]);
     });
@@ -244,7 +244,10 @@ describe('API de viajes (integración)', () => {
         'TripStarted',
         'TripCompleted',
       ]);
-      expect((await eventosDe(v.id))[3].payload).toMatchObject({ distanceKm: 4.2, tripVersion: 4 });
+      expect((await eventosDe(v.id))[3].payload).toMatchObject({
+        closure: { distanceKm: 4.2, durationSeconds: expect.any(Number) },
+        durationMinutes: expect.any(Number),
+      });
     });
 
     it('una distancia menor a 0,1 km responde 400', async () => {

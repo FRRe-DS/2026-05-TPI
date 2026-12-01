@@ -1,25 +1,31 @@
 asyncapi: 3.0.0
 info:
   title: M6 - Viajes y Ciclo de Vida (eventos)
-  version: 0.1.0
+  version: 1.0.0
   description: |
-    Eventos que **publica** el módulo M6 (Grupo 5). Es el aporte de M6 al catálogo común de
-    eventos del consorcio (RNF-03). El índice legible está en `docs/catalogo-eventos.md`.
+    Eventos que **publica** el módulo M6. Es el aporte de M6 al catálogo común de eventos del
+    consorcio (RNF-03). El índice legible está en `docs/catalogo-eventos.md`.
+
+    **Mismo contrato que el Grupo 12.** La forma de los mensajes es la de `contratos/openapi.yaml`
+    (`EventEnvelope`, `TripCreatedPayload`, `TripStatusPayload`, `TripCompletedPayload`,
+    `TripCancelledPayload`), compartido con la otra implementación de M6. Un consumidor recibe
+    exactamente lo mismo de cualquiera de las dos.
 
     **Convenciones**
-    - Broker: RabbitMQ (RNF-10, TP2). Exchange `movilidad.eventos`, de tipo `topic` y durable.
-    - Routing key: `<modulo>.<entidad>.<hecho-en-pasado>`, por ejemplo `trips.trip.completed`.
-      Cada consumidor crea su propia cola y la enlaza con las routing keys que le interesan
-      (por ejemplo `trips.#`).
-    - Todos los mensajes usan el mismo sobre (`SobreEvento`). Los datos propios del evento van en `payload`.
+    - Broker: RabbitMQ (RNF-10). Exchange `m6.events`, de tipo `topic` y durable.
+    - Routing key: `trip.<evento>` (`trip.created`, `trip.arrived`, `trip.started`,
+      `trip.completed`, `trip.cancelled`). Cada consumidor crea su propia cola (`m7.trips`,
+      `m8.trips`, ...) y la enlaza con las routing keys que le interesan (por ejemplo `trip.#`).
+    - Todos los mensajes usan el mismo sobre (`EventEnvelope`), con el `tripId` en el sobre. Los
+      datos propios del evento van en `payload`.
     - Propiedades AMQP de cada mensaje: `message_id` = `eventId`, `correlation_id` = `correlationId`,
       `type` = `eventType`, `content_type` = `application/json`, `delivery_mode` = 2 (persistente).
     - Entrega **al menos una vez**: un evento puede llegar repetido. Los consumidores deben
       descartar duplicados por `eventId` (RNF-09).
-    - Orden: sólo se garantiza por viaje. Si llega un evento de un viaje con `tripVersion`
-      menor o igual a la última procesada, se puede ignorar.
-    - Privacidad (RNF-19, RF-4.7): los eventos no llevan coordenadas, direcciones, datos personales
-      ni el código QR. Quien necesite más datos consulta `GET /trips/{tripId}` con sus permisos.
+    - Orden: sólo se garantiza por viaje (los eventos se publican en el orden en que se guardaron).
+    - Privacidad (RNF-19, RF-4.7): ningún evento lleva el código QR ni datos personales. El contrato
+      permite coordenadas y direcciones en `TripCreated` y el `detail` libre en `TripCancelled`, pero son opcionales y esta implementación
+      no los manda: quien los necesite consulta `GET /trips/{tripId}` con sus permisos.
     - Versionado: un cambio incompatible incrementa `eventVersion` y se publica en paralelo con la versión
       anterior durante la transición.
 defaultContentType: application/json
@@ -32,45 +38,45 @@ servers:
 
 channels:
   tripCreated:
-    address: trips.trip.created
+    address: trip.created
     title: Trip created
     messages:
       TripCreated:
         $ref: '#/components/messages/TripCreated'
     bindings:
-      $ref: '#/components/channelBindings/exchangeMovilidad'
+      $ref: '#/components/channelBindings/exchangeM6'
   driverArrived:
-    address: trips.driver.arrived
+    address: trip.arrived
     title: Driver arrived
     messages:
       DriverArrived:
         $ref: '#/components/messages/DriverArrived'
     bindings:
-      $ref: '#/components/channelBindings/exchangeMovilidad'
+      $ref: '#/components/channelBindings/exchangeM6'
   tripStarted:
-    address: trips.trip.started
+    address: trip.started
     title: Trip started
     messages:
       TripStarted:
         $ref: '#/components/messages/TripStarted'
     bindings:
-      $ref: '#/components/channelBindings/exchangeMovilidad'
+      $ref: '#/components/channelBindings/exchangeM6'
   tripCompleted:
-    address: trips.trip.completed
+    address: trip.completed
     title: Trip completed
     messages:
       TripCompleted:
         $ref: '#/components/messages/TripCompleted'
     bindings:
-      $ref: '#/components/channelBindings/exchangeMovilidad'
+      $ref: '#/components/channelBindings/exchangeM6'
   tripCancelled:
-    address: trips.trip.cancelled
+    address: trip.cancelled
     title: Trip cancelled
     messages:
       TripCancelled:
         $ref: '#/components/messages/TripCancelled'
     bindings:
-      $ref: '#/components/channelBindings/exchangeMovilidad'
+      $ref: '#/components/channelBindings/exchangeM6'
 
 operations:
   publishTripCreated:
@@ -121,11 +127,11 @@ operations:
 
 components:
   channelBindings:
-    exchangeMovilidad:
+    exchangeM6:
       amqp:
         is: routingKey
         exchange:
-          name: movilidad.eventos
+          name: m6.events
           type: topic
           durable: true
           autoDelete: false
@@ -149,7 +155,7 @@ components:
         - M8: notificar la asignación al cliente (RF-8.1) y generar el QR de un solo uso (RF-8.3).
         - M9: vincular la reserva con el viaje, si `reservationId` no es nulo.
       correlationId:
-        $ref: '#/components/correlationIds/byTrip'
+        $ref: '#/components/correlationIds/byRequest'
       payload:
         allOf:
           - $ref: '#/components/schemas/EventEnvelope'
@@ -166,18 +172,15 @@ components:
             eventType: TripCreated
             eventVersion: 1
             occurredAt: '2026-10-08T12:00:00Z'
-            producer: m6-viajes
+            tripId: 7b0e3a8e-4f7c-4d1a-9a52-1f0c2f9d6b11
             correlationId: 0c6a4f0e-8f43-4d3b-a3b7-6a1f2c8e9d10
             payload:
-              tripId: 7b0e3a8e-4f7c-4d1a-9a52-1f0c2f9d6b11
-              tripVersion: 1
               requestId: 0c6a4f0e-8f43-4d3b-a3b7-6a1f2c8e9d10
-              reservationId: null
               clientId: 3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
               driverId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
               vehicleId: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e
               vehicleType: AUTO
-              createdAt: '2026-10-08T12:00:00Z'
+              reservationId: null
 
     DriverArrived:
       name: DriverArrived
@@ -187,7 +190,7 @@ components:
         **Consumidores sugeridos:**
         - M8: avisar al cliente que el conductor llegó (RF-8.1).
       correlationId:
-        $ref: '#/components/correlationIds/byTrip'
+        $ref: '#/components/correlationIds/byRequest'
       payload:
         allOf:
           - $ref: '#/components/schemas/EventEnvelope'
@@ -196,7 +199,19 @@ components:
               eventType:
                 const: DriverArrived
               payload:
-                $ref: '#/components/schemas/DriverArrivedPayload'
+                $ref: '#/components/schemas/TripStatusPayload'
+      examples:
+        - name: driverArrived
+          payload:
+            eventId: 3e6f2a1b-4c5d-4e6f-9a7b-8c9d0e1f2a3b
+            eventType: DriverArrived
+            eventVersion: 1
+            occurredAt: '2026-10-08T12:05:00Z'
+            tripId: 7b0e3a8e-4f7c-4d1a-9a52-1f0c2f9d6b11
+            correlationId: 0c6a4f0e-8f43-4d3b-a3b7-6a1f2c8e9d10
+            payload:
+              clientId: 3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+              driverId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
 
     TripStarted:
       name: TripStarted
@@ -207,7 +222,7 @@ components:
         - M8: notificar el inicio (RF-8.1).
         - M7: autorizar el pago, si la regla acordada lo hace al inicio (RF-7.3).
       correlationId:
-        $ref: '#/components/correlationIds/byTrip'
+        $ref: '#/components/correlationIds/byRequest'
       payload:
         allOf:
           - $ref: '#/components/schemas/EventEnvelope'
@@ -216,7 +231,7 @@ components:
               eventType:
                 const: TripStarted
               payload:
-                $ref: '#/components/schemas/TripStartedPayload'
+                $ref: '#/components/schemas/TripStatusPayload'
 
     TripCompleted:
       name: TripCompleted
@@ -224,13 +239,14 @@ components:
       summary: El conductor cerró el viaje con distancia y duración.
       description: |
         **Consumidores sugeridos:**
-        - M7: calcular el importe final, capturar el pago y liquidar al conductor (RF-7.3, RF-7.8).
+        - M7: calcular el importe final con `closure.durationSeconds` y `closure.distanceKm`,
+          capturar el pago y liquidar al conductor (RF-7.3, RF-7.8).
         - M8: notificar la finalización y generar el comprobante (RF-8.1, RF-8.4).
         - M2 y M3: habilitar las calificaciones del viaje (RF-2.5, RF-3.7).
         - M4: liberar la disponibilidad del conductor (RF-4.4).
         - M9: cerrar la reserva vinculada, si existe.
       correlationId:
-        $ref: '#/components/correlationIds/byTrip'
+        $ref: '#/components/correlationIds/byRequest'
       payload:
         allOf:
           - $ref: '#/components/schemas/EventEnvelope'
@@ -247,20 +263,19 @@ components:
             eventType: TripCompleted
             eventVersion: 1
             occurredAt: '2026-10-08T12:22:00Z'
-            producer: m6-viajes
+            tripId: 7b0e3a8e-4f7c-4d1a-9a52-1f0c2f9d6b11
             correlationId: 0c6a4f0e-8f43-4d3b-a3b7-6a1f2c8e9d10
             payload:
-              tripId: 7b0e3a8e-4f7c-4d1a-9a52-1f0c2f9d6b11
-              tripVersion: 4
-              requestId: 0c6a4f0e-8f43-4d3b-a3b7-6a1f2c8e9d10
-              reservationId: null
               clientId: 3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
               driverId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+              vehicleId: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e
               vehicleType: AUTO
+              closure:
+                distanceKm: 4.2
+                durationSeconds: 900
               startedAt: '2026-10-08T12:07:00Z'
               completedAt: '2026-10-08T12:22:00Z'
-              distanceKm: 4.2
-              durationSeconds: 900
+              durationMinutes: 15
 
     TripCancelled:
       name: TripCancelled
@@ -274,7 +289,7 @@ components:
         - M4: liberar la disponibilidad del conductor (RF-4.4).
         - M9: actualizar la reserva vinculada, si existe.
       correlationId:
-        $ref: '#/components/correlationIds/byTrip'
+        $ref: '#/components/correlationIds/byRequest'
       payload:
         allOf:
           - $ref: '#/components/schemas/EventEnvelope'
@@ -292,59 +307,55 @@ components:
             eventType: TripCancelled
             eventVersion: 1
             occurredAt: '2026-10-08T12:03:00Z'
-            producer: m6-viajes
+            tripId: 7b0e3a8e-4f7c-4d1a-9a52-1f0c2f9d6b11
             correlationId: 0c6a4f0e-8f43-4d3b-a3b7-6a1f2c8e9d10
             payload:
-              tripId: 7b0e3a8e-4f7c-4d1a-9a52-1f0c2f9d6b11
-              tripVersion: 2
               requestId: 0c6a4f0e-8f43-4d3b-a3b7-6a1f2c8e9d10
-              reservationId: null
               clientId: 3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
               driverId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
-              vehicleType: AUTO
               cancelledBy: DRIVER
               reason: VEHICLE_PROBLEM
               previousState: PENDING_ARRIVAL
               requiresRedispatch: true
-              createdAt: '2026-10-08T12:00:00Z'
-              arrivedAt: null
-              startedAt: null
-              cancelledAt: '2026-10-08T12:03:00Z'
+              secondsSinceCreation: 180
 
   correlationIds:
-    byTrip:
+    byRequest:
       description: Identificador de correlación de punta a punta (normalmente el de la solicitud o la reserva).
       location: $message.payload#/correlationId
 
   schemas:
+    Id:
+      type: string
+      format: uuid
+
     EventEnvelope:
       type: object
-      description: Sobre común a todos los eventos del consorcio.
-      required: [eventId, eventType, eventVersion, occurredAt, producer, correlationId, payload]
+      description: Sobre común de todos los eventos de dominio publicados por M6.
+      required: [eventId, eventType, eventVersion, occurredAt, tripId, payload]
       properties:
         eventId:
           type: string
           format: uuid
-          description: Único por evento. Se usa para descartar duplicados.
+          description: Único por evento. Los consumidores deduplican por este valor (RNF-09).
         eventType:
           type: string
-          description: Nombre del evento, en PascalCase.
+          enum: [TripCreated, DriverArrived, TripStarted, TripCompleted, TripCancelled]
         eventVersion:
           type: integer
           minimum: 1
-          description: Versión del esquema de `payload`.
+          description: Versión del esquema del payload. Hoy `1`; sube sólo ante cambios incompatibles.
         occurredAt:
           type: string
           format: date-time
-        producer:
-          type: string
-          description: Módulo que publica el evento.
-          examples: [m6-viajes]
+        tripId:
+          $ref: '#/components/schemas/Id'
         correlationId:
           type: string
           description: Se propaga desde el header `X-Correlation-Id` (RNF-14).
         payload:
           type: object
+          description: Datos del evento. El esquema concreto depende de `eventType`.
 
     VehicleType:
       type: string
@@ -354,7 +365,7 @@ components:
       type: string
       enum: [PENDING_ARRIVAL, DRIVER_ARRIVED, IN_PROGRESS, COMPLETED, CANCELLED]
 
-    Role:
+    CancellationRole:
       type: string
       enum: [CLIENT, DRIVER, OPERATOR]
 
@@ -371,135 +382,111 @@ components:
         - ADMINISTRATIVE_BLOCK
         - OTHER
 
-    NullableId:
-      oneOf:
-        - type: string
-          format: uuid
-        - type: 'null'
-
-    NullableDateTime:
-      oneOf:
-        - type: string
-          format: date-time
-        - type: 'null'
-
-    TripPayloadBase:
+    Closure:
       type: object
-      required: [tripId, tripVersion, requestId, reservationId, clientId, driverId]
+      required: [distanceKm, durationSeconds]
       properties:
-        tripId:
-          type: string
-          format: uuid
-        tripVersion:
+        distanceKm:
+          type: number
+          minimum: 0
+          description: Kilómetros recorridos, con decimales.
+        durationSeconds:
           type: integer
-          minimum: 1
-          description: Versión del viaje luego de la transición. Sirve para ordenar e ignorar eventos viejos.
-        requestId:
-          type: string
-          format: uuid
-        reservationId:
-          $ref: '#/components/schemas/NullableId'
-        clientId:
-          type: string
-          format: uuid
-        driverId:
-          type: string
-          format: uuid
+          minimum: 0
+          description: Duración real del viaje. Es la que usa M7 para tarifar.
+        finalLatitude:
+          type: number
+        finalLongitude:
+          type: number
 
     TripCreatedPayload:
-      allOf:
-        - $ref: '#/components/schemas/TripPayloadBase'
-        - type: object
-          required: [vehicleId, vehicleType, createdAt]
-          properties:
-            vehicleId:
-              type: string
-              format: uuid
-            vehicleType:
-              $ref: '#/components/schemas/VehicleType'
-            createdAt:
-              type: string
-              format: date-time
+      type: object
+      required: [requestId, clientId, driverId, vehicleId, vehicleType]
+      properties:
+        requestId:
+          $ref: '#/components/schemas/Id'
+        clientId:
+          $ref: '#/components/schemas/Id'
+        driverId:
+          $ref: '#/components/schemas/Id'
+        vehicleId:
+          $ref: '#/components/schemas/Id'
+        vehicleType:
+          $ref: '#/components/schemas/VehicleType'
+        reservationId:
+          oneOf:
+            - $ref: '#/components/schemas/Id'
+            - type: 'null'
+        originLatitude:
+          type: number
+        originLongitude:
+          type: number
+        destinationLatitude:
+          type: number
+        destinationLongitude:
+          type: number
+        originAddress:
+          type: string
+        destinationAddress:
+          type: string
 
-    DriverArrivedPayload:
-      allOf:
-        - $ref: '#/components/schemas/TripPayloadBase'
-        - type: object
-          required: [arrivedAt]
-          properties:
-            arrivedAt:
-              type: string
-              format: date-time
-
-    TripStartedPayload:
-      allOf:
-        - $ref: '#/components/schemas/TripPayloadBase'
-        - type: object
-          required: [vehicleType, startedAt]
-          properties:
-            vehicleType:
-              $ref: '#/components/schemas/VehicleType'
-            startedAt:
-              type: string
-              format: date-time
+    TripStatusPayload:
+      type: object
+      description: Datos mínimos para notificar a las partes del viaje (DriverArrived y TripStarted).
+      required: [clientId, driverId]
+      properties:
+        clientId:
+          $ref: '#/components/schemas/Id'
+        driverId:
+          $ref: '#/components/schemas/Id'
 
     TripCompletedPayload:
-      allOf:
-        - $ref: '#/components/schemas/TripPayloadBase'
-        - type: object
-          required: [vehicleType, startedAt, completedAt, distanceKm, durationSeconds]
-          properties:
-            vehicleType:
-              $ref: '#/components/schemas/VehicleType'
-            startedAt:
-              type: string
-              format: date-time
-            completedAt:
-              type: string
-              format: date-time
-            distanceKm:
-              type: number
-              format: float
-              minimum: 0
-              description: Kilómetros recorridos, con decimales.
-            durationSeconds:
-              type: integer
-              minimum: 0
+      type: object
+      required: [clientId, driverId, vehicleId, vehicleType, closure, startedAt, completedAt, durationMinutes]
+      properties:
+        clientId:
+          $ref: '#/components/schemas/Id'
+        driverId:
+          $ref: '#/components/schemas/Id'
+        vehicleId:
+          $ref: '#/components/schemas/Id'
+        vehicleType:
+          $ref: '#/components/schemas/VehicleType'
+        closure:
+          $ref: '#/components/schemas/Closure'
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        durationMinutes:
+          type: integer
+          minimum: 1
+          description: Solo para mostrar. Se deriva de `closure.durationSeconds`.
 
     TripCancelledPayload:
-      allOf:
-        - $ref: '#/components/schemas/TripPayloadBase'
-        - type: object
-          required:
-            - vehicleType
-            - cancelledBy
-            - reason
-            - previousState
-            - requiresRedispatch
-            - createdAt
-            - arrivedAt
-            - startedAt
-            - cancelledAt
-          properties:
-            vehicleType:
-              $ref: '#/components/schemas/VehicleType'
-            cancelledBy:
-              $ref: '#/components/schemas/Role'
-            reason:
-              $ref: '#/components/schemas/CancellationReason'
-            previousState:
-              $ref: '#/components/schemas/TripState'
-            requiresRedispatch:
-              type: boolean
-              description: Verdadero si M5 debe volver a buscar conductor para la solicitud.
-            createdAt:
-              type: string
-              format: date-time
-              description: Momento de la asignación. Junto con los demás instantes, le permite a M7 calcular el cargo.
-            arrivedAt:
-              $ref: '#/components/schemas/NullableDateTime'
-            startedAt:
-              $ref: '#/components/schemas/NullableDateTime'
-            cancelledAt:
-              type: string
-              format: date-time
+      type: object
+      required: [requestId, clientId, driverId, cancelledBy, reason, previousState, requiresRedispatch, secondsSinceCreation]
+      properties:
+        requestId:
+          $ref: '#/components/schemas/Id'
+        clientId:
+          $ref: '#/components/schemas/Id'
+        driverId:
+          $ref: '#/components/schemas/Id'
+        cancelledBy:
+          $ref: '#/components/schemas/CancellationRole'
+        reason:
+          $ref: '#/components/schemas/CancellationReason'
+        detail:
+          type: string
+        previousState:
+          $ref: '#/components/schemas/TripState'
+        requiresRedispatch:
+          type: boolean
+          description: Verdadero si la solicitud debe volver a M5 para buscar otro conductor.
+        secondsSinceCreation:
+          type: integer
+          minimum: 0
+          description: Segundos entre la creación del viaje y la cancelación.

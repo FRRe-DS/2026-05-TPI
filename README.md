@@ -75,10 +75,10 @@ muestran en la terminal.
 
 Con la infraestructura levantada, la consola de RabbitMQ queda en el puerto **15672** (en
 Codespaces, desde la pestaña *Puertos*). El usuario y la clave son `m6` / `m6`.
-- En **Exchanges** → `movilidad.eventos` se ve cuántos mensajes se publican.
+- En **Exchanges** → `m6.events` se ve cuántos mensajes se publican.
 - Para ver el contenido de los mensajes hay que crear una cola en **Queues** (por ejemplo
-  `pruebas`) y, en **Bindings**, enlazarla al exchange `movilidad.eventos` con la routing key
-  `viajes.#`.
+  `pruebas`) y, en **Bindings**, enlazarla al exchange `m6.events` con la routing key
+  `trip.#`.
 - Después de una acción en Swagger (crear un viaje, registrar un arribo), los mensajes se leen
   desde la cola con **Get messages**.
 
@@ -185,7 +185,43 @@ El detalle está en el paso 23 de `docs/bitacora-del-trabajo.md`.
 
 ### Seguridad
 
-- **Token obligatorio** y con vencimiento (`exp`). `npm run token` genera tokens válidos por 8 horas.
+- **Token obligatorio** y con vencimiento (`exp`). Hay dos modos (`AUTENTICACION`):
+  - `secreto` (por defecto): tokens HS256 firmados con `JWT_SECRETO`. `npm run token` genera tokens
+    válidos por 8 horas. Es el que usan los tests y el desarrollo sin Keycloak.
+  - `keycloak`: tokens RS256 del **Keycloak compartido de M1**
+    ([lucasbarbagallo/2026-TPI-M1](https://github.com/lucasbarbagallo/2026-TPI-M1)). M6 baja las
+    claves públicas del JWKS, verifica la firma y el emisor (`JWT_EMISOR`) y guarda las claves en
+    memoria. Si Keycloak no responde y no hay claves guardadas, responde `503`, no `401`.
+- **Roles** (igual que el Grupo 12): se leen de `role`, `roles` o `realm_access.roles`. `CLIENTE`,
+  `CONDUCTOR` y `OPERADOR` son personas; `SERVICIO` y los roles de módulo (`solicitud-be`,
+  `clientes-be`, ...) son servicios (`SYSTEM`). En un token de servicio, el id es el cliente que lo
+  pidió (`azp`, por ejemplo `grupo-04`).
+
+Para usar Keycloak, levantar la imagen compartida y configurar M6:
+
+```bash
+docker run --rm -p 8080:8080 -e KEYCLOAK_ADMIN=admin -e KEYCLOAK_ADMIN_PASSWORD=admin \
+  ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:latest
+```
+
+```
+AUTENTICACION=keycloak
+JWT_EMISOR=http://localhost:8080/realms/ds-2026-realm
+# Sólo con M6 en Docker:
+# JWKS_URL=http://host.docker.internal:8080/realms/ds-2026-realm/protocol/openid-connect/certs
+```
+
+Token de usuario (`cliente1`, `conductor1`, `operador1`) con el cliente `m6-desarrollo`, o de servicio
+(por ejemplo, el de M5) con *client credentials*:
+
+```bash
+curl -s http://localhost:8080/realms/ds-2026-realm/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=m6-desarrollo -d username=conductor1 -d password=<clave del realm>
+curl -s http://localhost:8080/realms/ds-2026-realm/protocol/openid-connect/token \
+  -d grant_type=client_credentials -d client_id=grupo-04 -d client_secret=<secreto del realm>
+```
+
+Las claves están en el archivo del realm del repo de M1; no se copian acá. El token dura 5 minutos.
 - **Límite de 120 pedidos por minuto por usuario** (1200 para servicios). Al superarlo se responde
   `429` con `Retry-After`, y cada respuesta incluye `RateLimit-Remaining`.
 - **Headers de seguridad** (helmet), cuerpos de hasta 16 KB y CORS cerrado salvo para
@@ -207,9 +243,12 @@ El detalle está en el paso 23 de `docs/bitacora-del-trabajo.md`.
 | `LIMITE_PEDIDOS_POR_MINUTO` | Pedidos por minuto por usuario (0 = sin límite) | `120` |
 | `LIMITE_PEDIDOS_SERVICIO_POR_MINUTO` | Ídem para servicios (M5, M2) | `1200` |
 | `CORS_ORIGENES` | Orígenes web permitidos, separados por coma | (ninguno) |
-| `JWT_EMISOR` / `JWT_AUDIENCIA` | Si se definen, se exigen en el token | — |
+| `AUTENTICACION` | `secreto` (HS256 con `JWT_SECRETO`) o `keycloak` (RS256 con el JWKS de M1) | `secreto` |
+| `JWT_EMISOR` / `JWT_AUDIENCIA` | Emisor (`iss`) y audiencia (`aud`) exigidos en el token. El emisor es obligatorio con `keycloak` | — |
+| `JWKS_URL`, `JWKS_TIMEOUT_MS` | De dónde bajar las claves de Keycloak y en cuánto tiempo como máximo | `<JWT_EMISOR>/protocol/openid-connect/certs`, `3000` |
+| `RABBITMQ_EXCHANGE` | Exchange donde se publican los eventos (contrato compartido con el Grupo 12) | `m6.events` |
 | `OUTBOX_INTERVALO_MS` | Cada cuánto se publican los eventos pending (0 = nunca) | `1000` |
-| `JWT_SECRETO` | Secreto para verificar los JWT (obligatorio, ≥ 16 caracteres) | — |
+| `JWT_SECRETO` | Secreto para verificar los JWT (obligatorio en modo `secreto`, ≥ 16 caracteres) | — |
 | `ESPERA_MINIMA_ARRIBO_MINUTOS` | Espera antes de cancelar por `CLIENT_NO_SHOW` | `5` |
 | `VALIDADOR_QR` | `simulado` (código `QR-<tripId>`) o `m8` | `simulado` |
 | `M8_PROVEEDORES`, `M8_TIMEOUT_MS` | M8 a consultar (`g7`, `g10` o ambos) y timeout en ms, si `VALIDADOR_QR=m8` | `g7,g10`, `2000` |

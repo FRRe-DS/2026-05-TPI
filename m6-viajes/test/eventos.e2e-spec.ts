@@ -39,13 +39,13 @@ describe('PublicadorEventosRabbitMQ sin broker', () => {
     const publicador = new PublicadorEventosRabbitMQ('amqp://guest:guest@127.0.0.1:1', 1000);
     const evento = eventoDeUltimaTransicion(nuevoViaje(), 'corr');
     const inicio = Date.now();
-    await expect(publicador.publicar(evento, 'viajes.viaje.creado')).rejects.toThrow();
+    await expect(publicador.publicar(evento, 'trip.created')).rejects.toThrow();
     expect(Date.now() - inicio).toBeLessThan(3000);
   });
 });
 
 (RABBITMQ_URL ? describe : describe.skip)('PublicadorEventosRabbitMQ con broker real', () => {
-  it('publica en el exchange movilidad.eventos con la routing key y las propiedades del mensaje', async () => {
+  it('publica en el exchange m6.events con la routing key y las propiedades del mensaje', async () => {
     const publicador = new PublicadorEventosRabbitMQ(RABBITMQ_URL as string);
     const conexion = await connect(RABBITMQ_URL as string);
     try {
@@ -53,13 +53,13 @@ describe('PublicadorEventosRabbitMQ sin broker', () => {
       await canal.assertExchange(EXCHANGE_EVENTOS, 'topic', { durable: true });
       // Cola temporal que escucha todos los eventos de viajes, como haría otro módulo.
       const { queue } = await canal.assertQueue('', { exclusive: true });
-      await canal.bindQueue(queue, EXCHANGE_EVENTOS, 'viajes.#');
+      await canal.bindQueue(queue, EXCHANGE_EVENTOS, 'trip.#');
 
       const evento = eventoDeUltimaTransicion(nuevoViaje(), 'corr-rabbit');
-      await publicador.publicar(evento, 'viajes.viaje.creado');
+      await publicador.publicar(evento, 'trip.created');
 
       const message = await esperarMensaje(canal, queue);
-      expect(message.fields.routingKey).toBe('viajes.viaje.creado');
+      expect(message.fields.routingKey).toBe('trip.created');
       expect(message.properties).toMatchObject({
         messageId: evento.eventId,
         correlationId: 'corr-rabbit',
