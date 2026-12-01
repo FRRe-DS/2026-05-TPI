@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json",
     "contratos:validar": "redocly lint --config ../redocly.yaml ../contratos/openapi.yaml && node scripts/validar-asyncapi.js ../contratos/eventos/m6-viajes.asyncapi.yaml",
     "token": "node scripts/generar-token.js",
+    "token:keycloak": "node scripts/token-keycloak.js",
     "test:e2e": "jest --config test/jest-e2e.json",
     "test:infra": "TEST_PERSISTENCIA=postgres TEST_RABBITMQ_URL=${TEST_RABBITMQ_URL:-amqp://m6:m6@localhost:5672} TEST_REDIS_URL=${TEST_REDIS_URL:-redis://localhost:6379} jest --config test/jest-e2e.json --runInBand",
     "db:consola": "docker compose exec postgres psql -U m6 -d m6_viajes",
