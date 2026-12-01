@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { conSpan, medirOperacion, registrarTransicion } from '../../telemetria/metricas';
 import { correspondeCargoCancelacion } from '../dominio/cargo-cancelacion';
-import { DatosInvalidosError } from '../dominio/errores';
+import { AccionNoPermitidaError, DatosInvalidosError } from '../dominio/errores';
 import { AccionViaje, Actor, Rol, TransicionViaje } from '../dominio/tipos';
 import {
   ConfiguracionViaje,
@@ -66,6 +66,11 @@ export class ViajesService {
   }
 
   private async crearViaje(datos: Omit<DatosNuevoViaje, 'id'>, ctx: Contexto): Promise<{ viaje: Viaje; creado: boolean }> {
+    // El permiso se controla antes de buscar por requestId: si no, cualquiera con token podría
+    // repetir el requestId de un viaje existente y recibirlo completo (con datos de otros).
+    if (ctx.actor.role !== Rol.SYSTEM) {
+      throw new AccionNoPermitidaError(ctx.actor.role, AccionViaje.CREATE, 'sólo M5 (servicio) crea viajes');
+    }
     const existente = await this.repositorio.buscarPorSolicitud(datos.requestId);
     if (existente) {
       return { viaje: this.mismosDatos(existente, datos), creado: false };
