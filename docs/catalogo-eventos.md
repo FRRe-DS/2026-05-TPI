@@ -18,7 +18,7 @@ Versión legible del catálogo común de eventos (RNF-03). La definición formal
 | Sobre        | `{ eventId, eventType, eventVersion, occurredAt, tripId, correlationId, payload }`                |
 | Entrega      | Al menos una vez. El consumidor descarta duplicados por `eventId` (RNF-09).                    |
 | Correlación  | `correlationId` viene del header `X-Correlation-Id` y se propaga (RNF-14).                       |
-| Privacidad   | Sin el QR ni datos personales (RNF-19). Las coordenadas de `TripCreated` son opcionales y M6 (G5) no las manda. |
+| Privacidad   | Sin el QR ni datos personales (RNF-19). Las coordenadas de `TripCreated` y el `detail` de `TripCancelled` son opcionales y M6 (G5) no los manda. |
 | Versionado   | Un cambio incompatible incrementa `eventVersion` y convive con la versión anterior durante la transición. |
 
 ### Ejemplo de sobre
@@ -52,7 +52,7 @@ Versión legible del catálogo común de eventos (RNF-03). La definición formal
 | `DriverArrived` | `trip.arrived`   | → `DRIVER_ARRIVED`                   | `clientId`, `driverId`                                                                            | M8                     |
 | `TripStarted`   | `trip.started`   | → `IN_PROGRESS`                      | `clientId`, `driverId`                                                                            | M8, M7                 |
 | `TripCompleted` | `trip.completed` | → `COMPLETED`                        | `clientId`, `driverId`, `vehicleId`, `vehicleType`, `closure` (`distanceKm`, `durationSeconds`), `startedAt`, `completedAt`, `durationMinutes` | M7, M8, M2, M3, M4, M9 |
-| `TripCancelled` | `trip.cancelled` | → `CANCELLED`                        | `requestId`, `clientId`, `driverId`, `cancelledBy`, `reason`, `detail` (opcional), `previousState`, `requiresRedispatch`, `secondsSinceCreation` | M5, M7, M8, M4, M9 |
+| `TripCancelled` | `trip.cancelled` | → `CANCELLED`                        | `requestId`, `clientId`, `driverId`, `cancelledBy`, `reason`, `previousState`, `requiresRedispatch`, `secondsSinceCreation` | M5, M7, M8, M4, M9 |
 
 ### Para qué le sirve cada evento a cada módulo
 

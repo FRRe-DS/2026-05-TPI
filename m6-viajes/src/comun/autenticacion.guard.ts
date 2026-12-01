@@ -1,25 +1,33 @@
 import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
+import { ErrorDominio } from '../viajes/dominio/errores';
 import { Rol } from '../viajes/dominio/tipos';
+import { ClavesJwks } from './claves-jwks';
 import { PedidoConContexto } from './contexto';
 import { NoAutenticadoError } from './errores-http';
 import { ES_PUBLICO } from './publico.decorator';
 
-/** Claims que esperamos en el JWT emitido por M1 (a confirmar con el Grupo de M1). */
+/** Claims del JWT que usa M6. Keycloak manda muchos más; el resto se ignora. */
 interface ClaimsToken {
   sub?: unknown;
   /** Alternativa a `sub` que puede emitir M1. */
   identidad_id?: unknown;
+  /** En los tokens de servicio de Keycloak (client credentials), el cliente que lo pidió: `grupo-04`. */
+  azp?: unknown;
+  client_id?: unknown;
   role?: unknown;
-  /** Alternativa a `role`: lista de roles (por ejemplo `["SERVICIO"]`). */
+  /** Lista de roles, como la arma el realm compartido: `["CLIENTE"]`, `["solicitud-be", "SERVICIO"]`. */
   roles?: unknown;
+  /** Donde Keycloak pone los roles del realm si no hay un mapper que los copie a `roles`. */
+  realm_access?: { roles?: unknown };
   exp?: unknown;
 }
 
 /**
- * Nombres que M1 y otros módulos usan para cada rol. Igual que el contrato del Grupo 12
- * (M6 compartido): se aceptan los nombres canónicos y sus alias en castellano.
+ * Nombres que M1 y otros módulos usan para cada rol. Igual que el Grupo 12 (M6 compartido): se
+ * aceptan los nombres canónicos, sus alias en castellano y los roles de módulo de Keycloak
+ * (`solicitud-be`, `clientes-be`, ...), que son cuentas de servicio y valen como SYSTEM.
  */
 const ALIAS_DE_ROL: Record<string, Rol> = {
   CLIENT: Rol.CLIENT,
@@ -33,27 +41,60 @@ const ALIAS_DE_ROL: Record<string, Rol> = {
   SERVICE: Rol.SYSTEM,
 };
 
-const aRol = (valor: unknown): Rol | undefined =>
-  typeof valor === 'string' ? ALIAS_DE_ROL[valor.trim().toUpperCase()] : undefined;
+const aRol = (valor: unknown): Rol | undefined => {
+  if (typeof valor !== 'string') return undefined;
+  const nombre = valor.trim().toUpperCase();
+  return ALIAS_DE_ROL[nombre] ?? (/^[A-Z0-9]+-BE$/.test(nombre) ? Rol.SYSTEM : undefined);
+};
 
-/** Toma el rol de `role`; si no hay uno válido, el primero válido de `roles` (como el Grupo 12). */
-export function rolDelToken(claims: Pick<ClaimsToken, 'role' | 'roles'>): Rol | undefined {
-  return aRol(claims.role) ?? (Array.isArray(claims.roles) ? claims.roles.map(aRol).find(Boolean) : undefined);
+const lista = (valor: unknown): unknown[] => (Array.isArray(valor) ? valor : []);
+
+/**
+ * Rol del token. Se miran `role`, `roles` y `realm_access.roles`. Si trae un rol de persona
+ * (cliente, conductor u operador) gana ese, como en el Grupo 12; si sólo trae roles de servicio,
+ * es SYSTEM. Los roles que M6 no conoce (`offline_access`, `default-roles-...`) se ignoran.
+ */
+export function rolDelToken(claims: Pick<ClaimsToken, 'role' | 'roles' | 'realm_access'>): Rol | undefined {
+  const roles = [claims.role, ...lista(claims.roles), ...lista(claims.realm_access?.roles)]
+    .map(aRol)
+    .filter((r): r is Rol => r !== undefined);
+  return roles.find((r) => r !== Rol.SYSTEM) ?? roles[0];
+}
+
+/** Id del que llama. En un token de servicio de Keycloak, el `sub` es un id interno: vale el cliente (`azp`). */
+function idDelToken(claims: ClaimsToken, rol: Rol): string | undefined {
+  const candidatos =
+    rol === Rol.SYSTEM
+      ? [claims.azp, claims.client_id, claims.sub, claims.identidad_id]
+      : [claims.sub, claims.identidad_id];
+  return candidatos.find((c): c is string => typeof c === 'string' && c.length > 0);
 }
 
 export interface ConfiguracionJwt {
-  /** Si se configura (JWT_EMISOR), el claim `iss` debe coincidir. */
+  /**
+   * `secreto` (por defecto): tokens HS256 firmados con JWT_SECRETO (`npm run token`), para desarrollo
+   * y tests. `keycloak`: tokens RS256 de M1, verificados con las claves públicas de su JWKS.
+   */
+  modo: 'secreto' | 'keycloak';
+  /** `iss` esperado (JWT_EMISOR). Obligatorio en modo keycloak. */
   emisor?: string;
   /** Si se configura (JWT_AUDIENCIA), el claim `aud` debe incluirla. */
   audiencia?: string;
+  /** Claves públicas de Keycloak (sólo en modo keycloak). */
+  jwks?: ClavesJwks;
 }
 
 export const CONFIGURACION_JWT = Symbol('ConfiguracionJwt');
 
+/** Tolera hasta 30 s de diferencia de reloj entre servidores. */
+const TOLERANCIA_RELOJ_S = 30;
+
 /**
  * Verifica el `Authorization: Bearer <JWT>` y deja el actor (id y rol) en el pedido.
- * Mientras M1 no esté disponible, los tokens se firman con un secreto compartido (JWT_SECRETO);
- * ver `npm run token`.
+ *
+ * - Modo `keycloak`: sólo RS256, firma verificada con el JWKS de M1 y `iss` obligatorio. Rechazar
+ *   cualquier otro algoritmo evita que alguien firme un token con HS256 usando la clave pública.
+ * - Modo `secreto`: sólo HS256 con JWT_SECRETO.
  */
 @Injectable()
 export class AutenticacionGuard implements CanActivate {
@@ -78,21 +119,11 @@ export class AutenticacionGuard implements CanActivate {
       throw new NoAutenticadoError('Falta el header Authorization: Bearer <token>');
     }
 
-    let claims: ClaimsToken;
-    try {
-      claims = await this.jwt.verifyAsync<ClaimsToken>(token, {
-        algorithms: ['HS256'],
-        clockTolerance: 30, // tolera hasta 30 s de diferencia de reloj entre servidores
-        ...(this.config.emisor && { issuer: this.config.emisor }),
-        ...(this.config.audiencia && { audience: this.config.audiencia }),
-      });
-    } catch {
-      throw new NoAutenticadoError('El token es inválido o venció');
-    }
-    const id = typeof claims.sub === 'string' ? claims.sub : claims.identidad_id;
+    const claims = await this.verificar(token);
     const rol = rolDelToken(claims);
-    if (typeof id !== 'string' || id.length === 0 || !rol) {
-      throw new NoAutenticadoError('El token no tiene los claims esperados: sub (o identidad_id) y role (o roles)');
+    const id = rol && idDelToken(claims, rol);
+    if (!rol || !id) {
+      throw new NoAutenticadoError('El token no tiene los claims esperados: sub (o azp) y un rol (role, roles o realm_access.roles)');
     }
     // Un token sin vencimiento serviría para siempre si alguien lo roba (RNF-12).
     if (typeof claims.exp !== 'number') {
@@ -101,5 +132,34 @@ export class AutenticacionGuard implements CanActivate {
 
     pedido.actor = { id, role: rol };
     return true;
+  }
+
+  private async verificar(token: string): Promise<ClaimsToken> {
+    const comunes = {
+      clockTolerance: TOLERANCIA_RELOJ_S,
+      ...(this.config.emisor && { issuer: this.config.emisor }),
+      ...(this.config.audiencia && { audience: this.config.audiencia }),
+    };
+    try {
+      if (this.config.modo !== 'keycloak') {
+        return await this.jwt.verifyAsync<ClaimsToken>(token, { ...comunes, algorithms: ['HS256'] });
+      }
+      const cabecera = (this.jwt.decode(token, { complete: true }) as { header?: { alg?: string; kid?: string } } | null)
+        ?.header;
+      if (cabecera?.alg !== 'RS256' || !cabecera.kid) {
+        throw new NoAutenticadoError('El token debe estar firmado por M1 (RS256, con kid)');
+      }
+      const clave = await (this.config.jwks as ClavesJwks).clave(cabecera.kid);
+      return await this.jwt.verifyAsync<ClaimsToken>(token, {
+        ...comunes,
+        algorithms: ['RS256'],
+        publicKey: clave.export({ type: 'spki', format: 'pem' }).toString(),
+      });
+    } catch (error) {
+      // Keycloak caído (503) o un motivo ya explicado: se respeta. Cualquier otro fallo de la
+      // verificación (firma, vencimiento, emisor) es un 401 sin más detalle.
+      if (error instanceof ErrorDominio) throw error;
+      throw new NoAutenticadoError('El token es inválido o venció');
+    }
   }
 }

@@ -7,9 +7,19 @@ import { variantesConfiguradas } from './viajes/infraestructura/validador-codigo
 export function validarConfiguracion(env: Record<string, unknown>): Record<string, unknown> {
   const errores: string[] = [];
 
-  const secreto = env.JWT_SECRETO;
-  if (typeof secreto !== 'string' || secreto.length < 16) {
-    errores.push('JWT_SECRETO es obligatorio y debe tener al menos 16 caracteres');
+  const autenticacion = env.AUTENTICACION ?? 'secreto';
+  if (autenticacion !== 'secreto' && autenticacion !== 'keycloak') {
+    errores.push('AUTENTICACION debe ser "secreto" o "keycloak"');
+  }
+  if (autenticacion === 'keycloak') {
+    if (typeof env.JWT_EMISOR !== 'string' || !env.JWT_EMISOR) {
+      errores.push('JWT_EMISOR es obligatoria con AUTENTICACION=keycloak (ej. http://localhost:8080/realms/ds-2026-realm)');
+    }
+  } else {
+    const secreto = env.JWT_SECRETO;
+    if (typeof secreto !== 'string' || secreto.length < 16) {
+      errores.push('JWT_SECRETO es obligatorio y debe tener al menos 16 caracteres');
+    }
   }
 
   const validador = env.VALIDADOR_QR ?? 'simulado';
@@ -66,7 +76,7 @@ export function validarConfiguracion(env: Record<string, unknown>): Record<strin
     errores.push('LOG_FORMATO debe ser "json" o "texto"');
   }
 
-  for (const nombre of ['LIMITE_PEDIDOS_POR_MINUTO', 'LIMITE_PEDIDOS_SERVICIO_POR_MINUTO', 'REDIS_TIMEOUT_MS', 'OUTBOX_INTERVALO_MS', 'OUTBOX_TAMANIO_LOTE', 'RABBITMQ_TIMEOUT_MS', 'PUERTO', 'ESPERA_MINIMA_ARRIBO_MINUTOS', 'M8_TIMEOUT_MS', 'M7_TIMEOUT_MS']) {
+  for (const nombre of ['LIMITE_PEDIDOS_POR_MINUTO', 'LIMITE_PEDIDOS_SERVICIO_POR_MINUTO', 'REDIS_TIMEOUT_MS', 'OUTBOX_INTERVALO_MS', 'OUTBOX_TAMANIO_LOTE', 'RABBITMQ_TIMEOUT_MS', 'PUERTO', 'ESPERA_MINIMA_ARRIBO_MINUTOS', 'M8_TIMEOUT_MS', 'M7_TIMEOUT_MS', 'JWKS_TIMEOUT_MS']) {
     if (env[nombre] !== undefined && !(Number(env[nombre]) >= 0)) {
       errores.push(`${nombre} debe ser un número`);
     }

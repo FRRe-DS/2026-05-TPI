@@ -24,8 +24,8 @@ info:
       descartar duplicados por `eventId` (RNF-09).
     - Orden: sólo se garantiza por viaje (los eventos se publican en el orden en que se guardaron).
     - Privacidad (RNF-19, RF-4.7): ningún evento lleva el código QR ni datos personales. El contrato
-      permite coordenadas y direcciones en `TripCreated`, pero son opcionales y esta implementación
-      no las manda: quien las necesite consulta `GET /trips/{tripId}` con sus permisos.
+      permite coordenadas y direcciones en `TripCreated` y el `detail` libre en `TripCancelled`, pero son opcionales y esta implementación
+      no los manda: quien los necesite consulta `GET /trips/{tripId}` con sus permisos.
     - Versionado: un cambio incompatible incrementa `eventVersion` y se publica en paralelo con la versión
       anterior durante la transición.
 defaultContentType: application/json

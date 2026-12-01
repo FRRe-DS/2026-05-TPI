@@ -40,9 +40,10 @@ const iso = (fecha: Date | null) => (fecha ? fecha.toISOString() : null);
  * Arma el evento correspondiente a la última transición del viaje, con los payloads del contrato
  * (`TripCreatedPayload`, `TripStatusPayload`, `TripCompletedPayload`, `TripCancelledPayload`).
  *
- * Privacidad (RNF-19): `TripCreated` no lleva coordenadas ni direcciones. El contrato las declara
- * opcionales, y ningún consumidor las necesita para reaccionar al evento: si hacen falta, se
- * consultan con `GET /trips/{tripId}`, que sí controla quién puede verlas.
+ * Privacidad (RNF-19): `TripCreated` no lleva coordenadas ni direcciones, ni `TripCancelled` el
+ * `detail` libre. El contrato los declara opcionales, y ningún consumidor los necesita para
+ * reaccionar al evento: si hacen falta, se consultan con `GET /trips/{tripId}`, que sí controla
+ * quién puede verlos.
  */
 export function eventoDeUltimaTransicion(viaje: Viaje, correlationId: string): SobreEvento {
   const v = viaje.toProps();
@@ -98,7 +99,8 @@ export function eventoDeUltimaTransicion(viaje: Viaje, correlationId: string): S
         ...partes,
         cancelledBy: c?.cancelledBy,
         reason: c?.reason,
-        ...(c?.detail && { detail: c.detail }),
+        // `detail` es opcional en el contrato y no se manda: es texto libre y puede tener datos
+        // personales (RNF-19). Se puede ver en GET /trips/{tripId}.
         previousState: c?.previousState,
         requiresRedispatch: c?.requiresRedispatch,
         secondsSinceCreation: Math.max(0, Math.floor((ultima.occurredAt.getTime() - v.createdAt.getTime()) / 1000)),

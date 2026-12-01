@@ -1032,6 +1032,53 @@ resolvieron los conflictos:
 **Cómo se probó:** `npm run typecheck` sin errores; `npm test` con 91 unitarios y 67 de integración
 en memoria, en verde. Se unió a `main` con el PR #4 (18/11).
 
+## Paso 25 – Eventos con el contrato del Grupo 12 y tokens del Keycloak compartido
+
+Trabajado en la rama `contrato-g12-eventos-keycloak` (1/12).
+
+**Qué se encontró:**
+- El Grupo 12 implementó RabbitMQ (27-28/11) y nos avisó que nuestros eventos no coincidían con
+  el contrato. Tenían razón: el `openapi.yaml` compartido, que copiamos el 11/11, ya decía exchange
+  `m6.events`, routing keys `trip.*` y otra forma de mensaje, pero nuestro código y el AsyncAPI
+  seguían con lo que habíamos propuesto en octubre (`movilidad.eventos`, `trips.trip.*`, sobre con
+  `producer` y `tripId` dentro del `payload`). Un consumidor enlazado a `trip.completed` en
+  `m6.events` recibía los eventos del G12 y nunca los nuestros.
+- M1 ya es un Keycloak compartido entre todos los grupos (repo `lucasbarbagallo/2026-TPI-M1`, imagen
+  `ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak`). Su realm ya tiene lo de M6: el cliente
+  `grupo-05` con rol `SERVICIO`, los usuarios `cliente1`, `conductor1` y `operador1`, y el cliente
+  `m6-desarrollo`. Pero M6 sólo aceptaba tokens HS256 con nuestro secreto: cualquier token real de
+  Keycloak (RS256) daba `401`.
+
+**Qué se hizo:**
+- **Eventos** (`aplicacion/eventos.ts`, `publicador-eventos.rabbitmq.ts`): exchange `m6.events`
+  (configurable con `RABBITMQ_EXCHANGE`); routing keys `trip.created`, `trip.arrived`,
+  `trip.started`, `trip.completed` y `trip.cancelled`; sobre `EventEnvelope` con `tripId` en el
+  sobre; payloads del contrato (`TripStatusPayload` para arribo e inicio, `closure` anidado y
+  `durationMinutes` en `TripCompleted`, `secondsSinceCreation` en `TripCancelled`). Por privacidad
+  (RNF-19) seguimos sin mandar las coordenadas de `TripCreated` ni el `detail` de `TripCancelled`,
+  que el contrato marca como opcionales. AsyncAPI, catálogo, ADR-003, README y mensajes a otros
+  grupos actualizados.
+- **Tokens de Keycloak** (`comun/autenticacion.guard.ts`, `comun/claves-jwks.ts`): nuevo modo
+  `AUTENTICACION=keycloak`. Verifica RS256 con las claves públicas del JWKS de M1 y exige el emisor
+  (`JWT_EMISOR`). Sólo acepta RS256, para evitar que alguien firme un HS256 con la clave pública.
+  - Las claves se guardan en memoria 10 minutos. Si llega un `kid` desconocido se vuelven a bajar,
+    pero como mucho una vez cada 10 s, para que un token inventado no fuerce descargas.
+  - Si Keycloak no responde y ya hay claves guardadas, se siguen usando (RNF-13). Si no hay con qué
+    verificar, se responde `503 DEPENDENCY_UNAVAILABLE`, no `401`, igual que el G12.
+  - Roles como el G12: de `role`, `roles` o `realm_access.roles`; los de persona tienen prioridad;
+    `SERVICIO` y los roles de módulo (`solicitud-be`, `clientes-be`, ...) valen `SYSTEM`. En los
+    tokens de servicio el id es `azp` (por ejemplo `grupo-04`), no el `sub` interno de Keycloak.
+  - El modo `secreto` (HS256) queda como estaba, para los tests y el desarrollo sin Keycloak.
+- `docker-compose.yml` pasa las variables nuevas y define `host.docker.internal`, para que M6 en
+  Docker llegue a un Keycloak que corre en la máquina.
+
+**Cómo se probó:** `npm run typecheck` sin errores; `npm test` con 116 unitarios y 67 de integración
+en memoria, en verde; contratos válidos. Nuevos: `eventos.spec.ts` (la forma de cada evento) y
+`autenticacion.guard.spec.ts`, que genera un par de claves RSA como Keycloak, publica un JWKS falso
+y firma tokens reales (usuario, servicio, otro emisor, vencido, otra clave, HS256, Keycloak caído,
+rotación de claves). Falta probarlo contra el Keycloak compartido real y correr `npm run test:infra`
+con Docker.
+
 ## Problemas que aparecieron al probar y cómo se resolvieron
 
 | Síntoma | Causa | Solución |
@@ -1104,8 +1151,12 @@ grupo-5-dds/
    cátedra y el Grupo 12. Ir completando la tabla de seguimiento y ajustar contratos y código
    según lo que se acuerde.
 2. **TP2 – lo que queda:**
-   - **Seguridad con M1:** cuando se acuerde el formato, validar los tokens reales de M1
-     (idealmente RS256 con clave pública, configurando `JWT_EMISOR` y `JWT_AUDIENCIA`).
+   - **Seguridad con M1:** ~~validar los tokens reales de M1~~ hecho en el paso 25
+     (`AUTENTICACION=keycloak`). Falta probarlo contra el Keycloak compartido real.
+   - **Contrato 4.0.0 del Grupo 12:** prefijo `/api/v1` (con alias sin prefijo), `503` declarado en
+     todas las operaciones y permisos por módulo: `POST /trips` sólo con `solicitud-be` (M5),
+     `GET /trips` como servicio sólo `clientes-be` (M2) y `ubicacion-be` (M4), y `GET /trips/{id}`
+     como servicio sólo `clientes-be`. Después, copiar su `openapi.yaml`.
    - **Integración distribuida (RNF-07):** probar M6 junto con los módulos de los otros grupos.
 3. **M7 (Grupos 6 y 11)**, después del paso 22:
    - **Enviar `docs/para-grupo-6-integracion-m7.md`** al Grupo 6 (y al Grupo 11, que comparte el

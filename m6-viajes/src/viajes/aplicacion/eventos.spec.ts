@@ -98,7 +98,7 @@ describe('Eventos con la forma del contrato compartido', () => {
     expect(eventoDeUltimaTransicion(viaje, 'c').payload.durationMinutes).toBe(1);
   });
 
-  it('TripCancelled: requestId, quién y por qué, y segundos desde la creación', () => {
+  it('TripCancelled: requestId, quién y por qué, segundos desde la creación y sin el detalle libre (RNF-19)', () => {
     const viaje = nuevoViaje();
     viaje.cancelar(CLIENTE, { reason: MotivoCancelacion.CHANGE_OF_PLANS, detail: 'me fui' }, minutos(3), {
       esperaMinimaArriboMinutos: 5,
@@ -111,7 +111,6 @@ describe('Eventos con la forma del contrato compartido', () => {
       driverId: CONDUCTOR.id,
       cancelledBy: 'CLIENT',
       reason: 'CHANGE_OF_PLANS',
-      detail: 'me fui',
       previousState: 'PENDING_ARRIVAL',
       // Si cancela el cliente, la solicitud no vuelve a M5 a buscar otro conductor.
       requiresRedispatch: false,
