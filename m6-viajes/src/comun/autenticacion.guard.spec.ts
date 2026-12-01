@@ -66,6 +66,17 @@ describe('AutenticacionGuard en modo keycloak (tokens de M1)', () => {
     expect(fetchFalso).toHaveBeenCalledWith(JWKS_URL, expect.anything());
   });
 
+  it('acepta el token aunque JWT_SECRETO también esté configurado (el .env de ejemplo lo trae)', async () => {
+    // Regresión: @nestjs/jwt priorizaba el secreto del módulo y rechazaba todo token RS256 real.
+    const claves = new ClavesJwks({ url: JWKS_URL, timeoutMs: 500 }, fetchFalso);
+    guard = new AutenticacionGuard(new JwtService({ secret: 'secreto-de-desarrollo-cambiar-en-entornos-compartidos' }), new Reflector(), {
+      modo: 'keycloak',
+      emisor: EMISOR,
+      jwks: claves,
+    });
+    await expect(autenticar(firmar({ sub: 'u-1', roles: ['CLIENTE'] }))).resolves.toEqual({ id: 'u-1', role: Rol.CLIENT });
+  });
+
   it('token de servicio de M5 (client credentials): solicitud-be + SERVICIO → SYSTEM, id = azp', async () => {
     const actor = await autenticar(firmar({ sub: 'id-interno-keycloak', azp: 'grupo-04', roles: ['solicitud-be', 'SERVICIO'] }));
     expect(actor).toEqual({ id: 'grupo-04', role: Rol.SYSTEM });

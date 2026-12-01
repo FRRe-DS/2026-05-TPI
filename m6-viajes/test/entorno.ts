@@ -4,6 +4,11 @@ export const SECRETO_TESTS = 'secreto-solo-para-tests-0123456789';
 export const CON_POSTGRES = process.env.TEST_PERSISTENCIA === 'postgres';
 
 process.env.JWT_SECRETO = SECRETO_TESTS;
+// Los tests firman sus tokens con el secreto, aunque el .env local esté en modo keycloak. Las
+// variables definidas acá ganan sobre el .env (ConfigModule no pisa las que ya existen).
+process.env.AUTENTICACION = 'secreto';
+process.env.JWT_EMISOR = '';
+process.env.JWT_AUDIENCIA = '';
 process.env.VALIDADOR_QR = 'simulado';
 process.env.ESPERA_MINIMA_ARRIBO_MINUTOS = '5';
 process.env.PERSISTENCIA = CON_POSTGRES ? 'postgres' : 'memoria';

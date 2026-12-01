@@ -153,7 +153,9 @@ export class AutenticacionGuard implements CanActivate {
       return await this.jwt.verifyAsync<ClaimsToken>(token, {
         ...comunes,
         algorithms: ['RS256'],
-        publicKey: clave.export({ type: 'spki', format: 'pem' }).toString(),
+        // Va en `secret` y no en `publicKey`: @nestjs/jwt usa primero el `secret` del módulo
+        // (JWT_SECRETO, si está en el .env) y la `publicKey` del pedido quedaría ignorada.
+        secret: clave.export({ type: 'spki', format: 'pem' }).toString(),
       });
     } catch (error) {
       // Keycloak caído (503) o un motivo ya explicado: se respeta. Cualquier otro fallo de la
