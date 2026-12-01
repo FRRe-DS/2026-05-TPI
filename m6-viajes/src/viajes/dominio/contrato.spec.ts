@@ -32,7 +32,7 @@ describe('el dominio coincide con los contratos', () => {
   });
 
   it('AsyncAPI: cancelledBy admite los roles humanos', () => {
-    expect(enumAsyncapi('Role')).toEqual(valores(Rol).filter((r) => r !== Rol.SYSTEM));
+    expect(enumAsyncapi('CancellationRole')).toEqual(valores(Rol).filter((r) => r !== Rol.SYSTEM));
   });
 });
 

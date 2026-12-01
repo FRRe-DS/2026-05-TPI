@@ -55,11 +55,11 @@ describe('RelevadorDeEventos', () => {
     await viajeConDosEventos('v2');
 
     await expect(relevador.procesar()).resolves.toBe(4);
-    expect(publicador.recibidos.map((r) => `${r.evento.payload.tripId}:${r.routingKey}`)).toEqual([
-      'v1:trips.trip.created',
-      'v1:trips.driver.arrived',
-      'v2:trips.trip.created',
-      'v2:trips.driver.arrived',
+    expect(publicador.recibidos.map((r) => `${r.evento.tripId}:${r.routingKey}`)).toEqual([
+      'v1:trip.created',
+      'v1:trip.arrived',
+      'v2:trip.created',
+      'v2:trip.arrived',
     ]);
     await expect(relevador.procesar()).resolves.toBe(0);
   });

@@ -70,8 +70,8 @@ del TP2 se complica considerablemente. Lo conveniente es acordarlo una sola vez 
 |---|---|
 | Errores HTTP | `application/problem+json` (RFC 9457) con un campo `code` estable en MAYÚSCULAS, más `message` y `timestamp`. Ej.: `{ "status": 409, "code": "INVALID_STATE_TRANSITION", "message": "...", "timestamp": "..." }` |
 | Correlación | Header `X-Correlation-Id`: si llega se propaga a las llamadas y eventos siguientes; si no, se genera. |
-| Broker | RabbitMQ, un exchange `movilidad.eventos` de tipo `topic`. |
-| Routing key | `<modulo>.<entidad>.<hecho-en-pasado>`. Ej.: `trips.trip.completed`, `despacho.asignacion.confirmada`. |
+| Broker | RabbitMQ, un exchange `m6.events` de tipo `topic`. |
+| Routing key | `trip.<evento>` para M6 (contrato compartido con el Grupo 12). Ej.: `trip.completed`. |
 | Sobre de eventos | `{ eventId, eventType, eventVersion, occurredAt, producer, correlationId, payload }` |
 | Entrega | Al menos una vez: cada consumidor descarta duplicados por `eventId`. |
 | Privacidad | Los eventos no llevan coordenadas, datos personales ni secretos. |
@@ -87,7 +87,7 @@ del TP2 se complica considerablemente. Lo conveniente es acordarlo una sola vez 
 > proponemos usar las mismas convenciones en todos los módulos:
 > - Errores HTTP en formato `application/problem+json` con un campo `code` fijo, más `message` y `timestamp` (ej. `"code": "INVALID_STATE_TRANSITION"`).
 > - Header `X-Correlation-Id` para seguir un pedido entre módulos.
-> - RabbitMQ con un único exchange `movilidad.eventos` (topic) y routing keys `<modulo>.<entidad>.<hecho>` (ej. `trips.trip.completed`).
+> - RabbitMQ con un único exchange `m6.events` (topic) y routing keys `trip.<evento>` (ej. `trip.completed`).
 > - Todos los eventos con el mismo sobre: `eventId, eventType, eventVersion, occurredAt, producer, correlationId, payload`.
 > - Ids UUID y fechas ISO 8601 en UTC.
 > - Como los eventos se entregan "al menos una vez", cada consumidor ignora los `eventId` que ya procesó.
@@ -133,7 +133,7 @@ cancela antes de iniciar, la solicitud debe **volver** a M5 para que busque otro
 
    La idempotencia es por `requestId`, igual que en el contrato del Grupo 12: una solicitud tiene un
    único viaje.
-2. **Vuelta al despacho por evento.** M5 escucha `trips.trip.cancelled`. Si
+2. **Vuelta al despacho por evento.** M5 escucha `trip.cancelled`. Si
    `payload.requiresRedispatch` es `true`, vuelve a buscar conductor. Como una solicitud tiene un
    único viaje, al re-despachar M5 debe crear el nuevo viaje con un `requestId` **nuevo**.
 
@@ -162,7 +162,7 @@ cancela antes de iniciar, la solicitud debe **volver** a M5 para que busque otro
 > reintentar sin duplicar), o 409 si el `requestId` existe con datos distintos.
 >
 > **2) Devolución al despacho:** si el conductor cancela antes de iniciar, publicamos
-> `TripCancelled` (routing key `trips.trip.cancelled`) con `requiresRedispatch: true` y el
+> `TripCancelled` (routing key `trip.cancelled`) con `requiresRedispatch: true` y el
 > `requestId`. Ustedes lo escuchan y vuelven a buscar conductor. Ojo: un evento puede llegar
 > repetido, así que conviene ignorar los `eventId` que ya procesaron.
 >
@@ -195,7 +195,7 @@ llamada implementada, así que adaptarse no les cuesta rehacer código.
 2. **Redespacho:** al volver a buscar conductor, usar un `requestId` **nuevo** derivado de la
    solicitud y el intento (por ejemplo, UUID v5 de `solicitud_id + ":" + intento`). Así cada intento
    es reintentable sin duplicar, y el redespacho crea un viaje nuevo.
-3. **Ambos:** escuchar `trips.trip.cancelled` en el exchange `movilidad.eventos` y redespachar
+3. **Ambos:** escuchar `trip.cancelled` en el exchange `m6.events` y redespachar
    cuando `requiresRedispatch` sea `true`.
 4. **Consorcio / M1:** que exista un rol de servicio en los tokens para las llamadas entre
    módulos. M6 acepta `SYSTEM`, `SERVICIO` o `SERVICE`, en `role` o en la lista `roles`.
@@ -218,8 +218,8 @@ llamada implementada, así que adaptarse no les cuesta rehacer código.
 > 3. Redespacho: si usan `solicitud_id` fijo como `requestId`, al redespachar les devolveríamos el
 >    viaje cancelado. Proponemos un `requestId` por intento, por ejemplo un UUID v5 de
 >    `solicitud_id + ":" + intento`.
-> 4. Cuando un conductor cancela antes de iniciar, publicamos `trips.trip.cancelled` (exchange
->    `movilidad.eventos`) con `requiresRedispatch: true`. ¿Pueden escucharlo para redespachar?
+> 4. Cuando un conductor cancela antes de iniciar, publicamos `trip.cancelled` (exchange
+>    `m6.events`) con `requiresRedispatch: true`. ¿Pueden escucharlo para redespachar?
 >    Puede llegar repetido: conviene ignorar los `eventId` ya procesados. ¡Gracias!
 
 ### Mensaje para el Grupo 13
@@ -238,7 +238,7 @@ llamada implementada, así que adaptarse no les cuesta rehacer código.
 >   `400` si hay datos inválidos.
 >
 > Para el redespacho: cuando un conductor cancela antes de iniciar, publicamos
-> `trips.trip.cancelled` (exchange `movilidad.eventos`) con `requiresRedispatch: true`; al
+> `trip.cancelled` (exchange `m6.events`) con `requiresRedispatch: true`; al
 > redespachar, usen un `requestId` nuevo por intento. El contrato completo está en nuestro
 > `contratos/openapi.yaml`. ¡Gracias!
 
@@ -331,12 +331,12 @@ Observaciones sobre el G10 (`develop`):
 3. **G10:** unir `develop` a `main`; verificar la firma del JWT y exigirlo.
 4. **Consorcio:** nombre del rol de servicio. M6 acepta `SYSTEM`/`SERVICIO`/`SERVICE`; el G10 sólo
    `SERVICIO`. Lo más simple: que M1 emita `SERVICIO` (o que el G10 acepte también `SYSTEM`).
-5. **G7:** recibir nuestros eventos por RabbitMQ (exchange `movilidad.eventos`, routing keys
+5. **G7:** recibir nuestros eventos por RabbitMQ (exchange `m6.events`, routing keys
    `trips.*.*`) en lugar de que M6 les haga `POST`. M6 no tiene emails ni teléfonos para armar
    `destinatarios`; eso lo puede resolver M8 con M2/M3.
-6. **G10:** escuchar los cinco eventos de M6 (`trips.trip.created`, `trips.driver.arrived`,
-   `trips.trip.started`, `trips.trip.completed`, `trips.trip.cancelled`) y usar el exchange común
-   `movilidad.eventos` (o acordar un único nombre entre todos).
+6. **G10:** escuchar los cinco eventos de M6 (`trip.created`, `trip.arrived`,
+   `trip.started`, `trip.completed`, `trip.cancelled`) y usar el exchange común
+   `m6.events` (o acordar un único nombre entre todos).
 7. **Ambos:** el QR vence (600 s por defecto en el contrato); la app tiene que poder regenerarlo
    si vence antes de que llegue el conductor. Lo genera la app del cliente, no un evento de M6.
 8. **Consorcio:** cómo obtiene M6 su JWT de servicio de M1.
@@ -365,8 +365,8 @@ Observaciones sobre el G10 (`develop`):
 > repo, en `demo/integracion-m8/`.
 >
 > Sobre las notificaciones: nosotros publicamos los eventos en RabbitMQ (exchange
-> `movilidad.eventos`, tipo topic; routing keys `trips.trip.created`, `trips.driver.arrived`,
-> `trips.trip.started`, `trips.trip.completed`, `trips.trip.cancelled`; formato en nuestro
+> `m6.events`, tipo topic; routing keys `trip.created`, `trip.arrived`,
+> `trip.started`, `trip.completed`, `trip.cancelled`; formato en nuestro
 > `docs/catalogo-eventos.md`). ¿Les sirve escucharlos ahí en lugar de que les hagamos `POST
 > /api/v1/eventos`? M6 no tiene los datos de contacto que pide `destinatarios`. Pueden llegar
 > repetidos: conviene ignorar los `eventId` ya procesados. ¡Gracias!
@@ -389,9 +389,9 @@ Observaciones sobre el G10 (`develop`):
 > 3. ¿Cuándo pasan `develop` a `main`? Hoy `main` todavía no tiene las rutas del contrato.
 >
 > Sobre las notificaciones: vimos que escuchan `trip.completed` en `urban_mobility_events`.
-> Nosotros publicamos en el exchange `movilidad.eventos` (topic) con las routing keys
-> `trips.trip.created`, `trips.driver.arrived`, `trips.trip.started`, `trips.trip.completed` y
-> `trips.trip.cancelled` (formato en nuestro `docs/catalogo-eventos.md`). ¿Pueden configurar
+> Nosotros publicamos en el exchange `m6.events` (topic) con las routing keys
+> `trip.created`, `trip.arrived`, `trip.started`, `trip.completed` y
+> `trip.cancelled` (formato en nuestro `docs/catalogo-eventos.md`). ¿Pueden configurar
 > esos nombres y escuchar los cinco? Pueden llegar repetidos: conviene ignorar los `eventId` ya
 > procesados.
 >
@@ -475,7 +475,7 @@ Los archivos de referencia de nuestro lado son:
 | 8 | Viaje | sin `updatedAt` ni `durationMinutes` | `Trip` con `distanceKm`, `durationMinutes` y `updatedAt`; el resumen también trae `durationMinutes` |
 | 9 | Crear el viaje | idempotente por `assignmentId`; `409 ACTIVE_TRIP_EXISTS` | idempotente por `requestId`: `201` la primera vez, `200` si repiten con los mismos datos, `409 REQUEST_ID_CONFLICT` si cambian los datos. Eliminamos `assignmentId` |
 | 10 | Errores | `{ codigo, detail, … }` con códigos en español | `{ code, message, timestamp, correlationId, … }`; códigos en inglés, por ejemplo `INVALID_STATE_TRANSITION` |
-| 11 | Eventos | `ViajeCreado`, `ConductorArribado`, `ViajeIniciado`, `ViajeFinalizado` | `TripCreated`, `DriverArrived`, `TripStarted`, `TripCompleted`; sobre con `eventId`, `eventType`, `occurredAt`, `correlationId`, `payload`; routing keys `trips.trip.completed`, etc. |
+| 11 | Eventos | `ViajeCreado`, `ConductorArribado`, `ViajeIniciado`, `ViajeFinalizado` | `TripCreated`, `DriverArrived`, `TripStarted`, `TripCompleted`; sobre con `eventId`, `eventType`, `occurredAt`, `correlationId`, `payload`; routing keys `trip.completed`, etc. |
 
 Con esto, **un cliente escrito para el contrato de ustedes ya puede consultar un viaje, marcar el
 arribo, iniciar con QR y listar viajes en el nuestro** (cambiando solo el host). Para crear (falta
@@ -540,9 +540,9 @@ pasa a ser.
 **Paso 7 – Eventos: broker, sobre y datos.**
 - Hoy: los eventos están como esquemas dentro del OpenAPI, sin broker ni routing keys.
 - Pasa a ser:
-  - RabbitMQ, exchange `movilidad.eventos` (tipo `topic`, durable) y routing keys
-    `trips.trip.created`, `trips.driver.arrived`, `trips.trip.started`, `trips.trip.completed` y
-    `trips.trip.cancelled`.
+  - RabbitMQ, exchange `m6.events` (tipo `topic`, durable) y routing keys
+    `trip.created`, `trip.arrived`, `trip.started`, `trip.completed` y
+    `trip.cancelled`.
   - Sobre: `{ eventId, eventType, eventVersion, occurredAt, producer, correlationId, payload }`. El
     `tripId` va dentro de `payload`, no en el sobre. Propiedades AMQP: `message_id` = `eventId`,
     `correlation_id` = `correlationId`, `type` = `eventType`, persistente.
@@ -623,7 +623,7 @@ D. **`durationMinutes` en `POST /trips/{id}/complete`.** Podemos aceptarlo e ign
 > que cambiar ustedes para adecuarse al nuestro: está en `docs/acuerdos-con-otros-grupos.md`
 > (sección "M6 – Otra implementación"), con los contratos en `contratos/`. Los más importantes:
 > un solo estado `CANCELLED` con motivos por rol, la duración calculada por M6, los eventos por
-> RabbitMQ (exchange `movilidad.eventos`) y el formato del historial.
+> RabbitMQ (exchange `m6.events`) y el formato del historial.
 >
 > Hay cuatro puntos que preferimos hablar: cancelación en uno o dos estados, `/api/v1` y puerto,
 > `durationMinutes` y el re-despacho con `requestId` nuevo. ¿Hacemos una llamada corta o los
@@ -702,9 +702,9 @@ cancela. M6 **no calcula importes**: sólo publica los datos.
 
 > Hola, somos el Grupo 5 (M6 – Viajes). Para el cobro y los cargos de cancelación, nosotros no
 > calculamos importes: publicamos eventos con los datos y ustedes deciden.
-> - `TripCompleted` (`trips.trip.completed`): `tripId, clientId, driverId, vehicleType,
+> - `TripCompleted` (`trip.completed`): `tripId, clientId, driverId, vehicleType,
 >   startedAt, completedAt, distanceKm, durationSeconds`.
-> - `TripCancelled` (`trips.trip.cancelled`): `cancelledBy (CLIENT|DRIVER|OPERATOR),
+> - `TripCancelled` (`trip.cancelled`): `cancelledBy (CLIENT|DRIVER|OPERATOR),
 >   reason, previousState, createdAt, arrivedAt, startedAt, cancelledAt`.
 > - `TripStarted`, por si autorizan el pago al inicio.
 >
@@ -808,7 +808,7 @@ levantan los 9 módulos en conjunto.
 
 | Tema | Propuesta de M6 |
 |---|---|
-| Infraestructura | Un RabbitMQ compartido con el exchange `movilidad.eventos`. Cada módulo con **su propia** base de datos (RNF-05); puede ser un mismo servidor PostgreSQL con bases separadas. Redis compartido, con prefijos por módulo (M6 usa `m6:`). |
+| Infraestructura | Un RabbitMQ compartido con el exchange `m6.events`. Cada módulo con **su propia** base de datos (RNF-05); puede ser un mismo servidor PostgreSQL con bases separadas. Redis compartido, con prefijos por módulo (M6 usa `m6:`). |
 | Cómo se encuentran | Cada módulo recibe las URLs de los otros por variables de entorno (M6: `M8_G7_URL`, `M8_G10_URL`, `RABBITMQ_URL`, etc.); nada fijo en el código (RNF-06). |
 | Puertos | Una tabla con un puerto por módulo, para no chocar: por ejemplo M1 → 3001, …, M6 → 3006, …, M9 → 3009. |
 | Credenciales | Secretos fuera del repositorio, en un `.env` compartido por fuera de Git (RNF-06). |
@@ -821,7 +821,7 @@ levantan los 9 módulos en conjunto.
 
 > Hola a todos, somos el Grupo 5 (M6 – Viajes). Para el TP2 vamos a tener que levantar los 9
 > módulos juntos. Proponemos acordar:
-> - un RabbitMQ compartido (exchange `movilidad.eventos`) y cada módulo con su propia base;
+> - un RabbitMQ compartido (exchange `m6.events`) y cada módulo con su propia base;
 > - una tabla de puertos (por ejemplo M1 → 3001, …, M9 → 3009) y las URLs de los otros módulos
 >   por variables de entorno;
 > - que cada grupo publique su imagen Docker con una versión fija y exponga un health check

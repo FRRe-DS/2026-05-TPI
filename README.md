@@ -75,10 +75,10 @@ muestran en la terminal.
 
 Con la infraestructura levantada, la consola de RabbitMQ queda en el puerto **15672** (en
 Codespaces, desde la pestaña *Puertos*). El usuario y la clave son `m6` / `m6`.
-- En **Exchanges** → `movilidad.eventos` se ve cuántos mensajes se publican.
+- En **Exchanges** → `m6.events` se ve cuántos mensajes se publican.
 - Para ver el contenido de los mensajes hay que crear una cola en **Queues** (por ejemplo
-  `pruebas`) y, en **Bindings**, enlazarla al exchange `movilidad.eventos` con la routing key
-  `viajes.#`.
+  `pruebas`) y, en **Bindings**, enlazarla al exchange `m6.events` con la routing key
+  `trip.#`.
 - Después de una acción en Swagger (crear un viaje, registrar un arribo), los mensajes se leen
   desde la cola con **Get messages**.
 

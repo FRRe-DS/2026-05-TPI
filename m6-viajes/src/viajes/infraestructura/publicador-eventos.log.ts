@@ -17,7 +17,7 @@ export class PublicadorEventosEnLog implements PublicadorEventos {
     this.logger.log({
       message: `Evento ${evento.eventType} (${routingKey})`,
       correlationId: evento.correlationId,
-      tripId: evento.payload.tripId,
+      tripId: evento.tripId,
       eventId: evento.eventId,
       evento,
     });

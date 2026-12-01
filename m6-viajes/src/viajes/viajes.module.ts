@@ -61,7 +61,11 @@ import { ValidadorCodigoSimulado } from './infraestructura/validador-codigo.simu
       inject: [ConfigService],
       useFactory: (config: ConfigService) =>
         config.get('PUBLICADOR_EVENTOS', 'log') === 'rabbitmq'
-          ? new PublicadorEventosRabbitMQ(config.getOrThrow('RABBITMQ_URL'), Number(config.get('RABBITMQ_TIMEOUT_MS', 5000)))
+          ? new PublicadorEventosRabbitMQ(
+              config.getOrThrow('RABBITMQ_URL'),
+              Number(config.get('RABBITMQ_TIMEOUT_MS', 5000)),
+              config.get<string>('RABBITMQ_EXCHANGE') || undefined,
+            )
           : new PublicadorEventosEnLog(),
     },
     {
