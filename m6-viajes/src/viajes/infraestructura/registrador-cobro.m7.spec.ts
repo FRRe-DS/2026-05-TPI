@@ -170,4 +170,26 @@ describe('RegistradorCobroM7 (contrato común de M7, Grupos 6 y 11)', () => {
       expect(errores).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('token de servicio que se renueva solo', () => {
+    it('manda el token vigente de Keycloak y, si M7 responde 401, lo descarta', async () => {
+      const pedidos = simularM7({ [`POST ${RUTA_TARIFA}`]: { status: 401 } });
+      const fuente = { obtener: jest.fn(async () => 'jwt-keycloak'), invalidar: jest.fn() };
+
+      await expect(new RegistradorCobroM7(M7, 2000, fuente).viajeCompletado(viajeCompletado(), 'c')).resolves.toBeUndefined();
+
+      expect(headers(pedidos[0]).Authorization).toBe('Bearer jwt-keycloak');
+      expect(fuente.invalidar).toHaveBeenCalled();
+    });
+
+    it('si Keycloak no da el token, no llama a M7 y el viaje sigue (solo queda el error en el log)', async () => {
+      const pedidos = simularM7({});
+      const fuente = { obtener: () => Promise.reject(new Error('Keycloak caído')), invalidar: () => undefined };
+
+      await expect(new RegistradorCobroM7(M7, 2000, fuente).viajeCompletado(viajeCompletado(), 'c')).resolves.toBeUndefined();
+
+      expect(pedidos).toHaveLength(0);
+      expect(errores).toHaveBeenCalled();
+    });
+  });
 });

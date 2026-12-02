@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { DependenciaNoDisponibleError } from '../aplicacion/errores';
+import { FuenteTokenServicio } from '../../comun/token-servicio';
 import { ProveedorQrM8, proveedoresDesdeEntorno, ValidadorCodigoM8 } from './validador-codigo.m8';
 
 const VIAJE = '0b6f1c1e-7a52-4f0e-9a3f-2d6f4a1b9c10';
@@ -116,5 +117,36 @@ describe('ValidadorCodigoM8 (Grupos 7 y 10)', () => {
 
   it('no se puede armar sin proveedores', () => {
     expect(() => new ValidadorCodigoM8([] as ProveedorQrM8[])).toThrow();
+  });
+
+  describe('con el token de servicio que se renueva solo (M1_CLIENTE_ID)', () => {
+    const fuente = (tokens: string[]): FuenteTokenServicio & { invalidar: jest.Mock } => {
+      let i = 0;
+      return { obtener: jest.fn(async () => tokens[Math.min(i++, tokens.length - 1)]), invalidar: jest.fn() };
+    };
+    const env = { M8_PROVEEDORES: 'g10', M8_G10_URL: G10, M8_G10_TOKEN: 'jwt-fijo-viejo' };
+
+    it('manda el token de Keycloak en lugar del fijo del .env', async () => {
+      const pedidos = simularM8({ [G10]: { status: 200, cuerpo: { valid: true } } });
+      const v = new ValidadorCodigoM8(proveedoresDesdeEntorno((n) => env[n as keyof typeof env], 2000, fuente(['jwt-keycloak'])));
+      await expect(v.validarYConsumir(VIAJE, 'tok', 'c')).resolves.toBe('VALIDO');
+      expect((pedidos[0].init.headers as Record<string, string>).Authorization).toBe('Bearer jwt-keycloak');
+    });
+
+    it('si M8 rechaza el token (401), lo descarta para pedir otro y responde 503, sin culpar al QR', async () => {
+      simularM8({ [G10]: { status: 401 } });
+      const f = fuente(['jwt-revocado']);
+      const v = new ValidadorCodigoM8(proveedoresDesdeEntorno((n) => env[n as keyof typeof env], 2000, f));
+      await expect(v.validarYConsumir(VIAJE, 'tok', 'c')).rejects.toBeInstanceOf(DependenciaNoDisponibleError);
+      expect(f.invalidar).toHaveBeenCalled();
+    });
+
+    it('si Keycloak no da el token, ni siquiera llama a M8 y responde 503', async () => {
+      const pedidos = simularM8({ [G10]: { status: 200, cuerpo: { valid: true } } });
+      const f: FuenteTokenServicio = { obtener: () => Promise.reject(new Error('Keycloak caído')), invalidar: () => undefined };
+      const v = new ValidadorCodigoM8(proveedoresDesdeEntorno((n) => env[n as keyof typeof env], 2000, f));
+      await expect(v.validarYConsumir(VIAJE, 'tok', 'c')).rejects.toBeInstanceOf(DependenciaNoDisponibleError);
+      expect(pedidos).toHaveLength(0);
+    });
   });
 });

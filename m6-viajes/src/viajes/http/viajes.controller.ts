@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res, UseInterceptors } from '@nestjs/common';
 import { Response } from 'express';
 import { Ctx } from '../../comun/contexto';
+import { prefijoDelPedido } from '../../comun/rutas';
 import { ValidacionError } from '../../comun/errores-http';
 import { IdempotenciaInterceptor } from '../../comun/idempotencia/idempotencia.interceptor';
 import { Viaje } from '../dominio/viaje';
@@ -20,7 +21,7 @@ export class ViajesController {
   async crear(@Body() cuerpo: CrearViajeDto, @Ctx() ctx: Contexto, @Res({ passthrough: true }) res: Response) {
     const { viaje, creado } = await this.viajes.crear(cuerpo, ctx);
     res.status(creado ? 201 : 200);
-    if (creado) res.setHeader('Location', `/trips/${viaje.id}`);
+    if (creado) res.setHeader('Location', `${prefijoDelPedido(res.req)}/trips/${viaje.id}`);
     return this.responder(viaje, res);
   }
 

@@ -24,6 +24,27 @@ import { RegistradorCobroNinguno } from './infraestructura/registrador-cobro.nin
 import { RepositorioViajesEnMemoria } from './infraestructura/repositorio-viajes.memoria';
 import { proveedoresDesdeEntorno, ValidadorCodigoM8 } from './infraestructura/validador-codigo.m8';
 import { ValidadorCodigoSimulado } from './infraestructura/validador-codigo.simulado';
+import { TokenServicio, TokenServicioKeycloak } from '../comun/token-servicio';
+
+/** Token con el que M6 llama a M8 y M7 (ver tokenServicioDesdeEntorno). */
+export const TOKEN_SERVICIO = Symbol('TokenServicio');
+
+/**
+ * Si están M1_CLIENTE_ID y M1_CLIENTE_SECRETO, M6 pide su propio token a Keycloak (client
+ * credentials) y lo renueva antes de que venza. Si no, cada integración usa su token fijo, si tiene.
+ */
+export function tokenServicioDesdeEntorno(config: ConfigService): TokenServicio {
+  const clientId = config.get<string>('M1_CLIENTE_ID');
+  const clientSecret = config.get<string>('M1_CLIENTE_SECRETO');
+  if (!clientId || !clientSecret) return undefined;
+  const emisor = (config.get<string>('JWT_EMISOR') ?? '').replace(/\/+$/, '');
+  return new TokenServicioKeycloak({
+    urlToken: config.get<string>('M1_TOKEN_URL') || `${emisor}/protocol/openid-connect/token`,
+    clientId,
+    clientSecret,
+    timeoutMs: Number(config.get('M1_TOKEN_TIMEOUT_MS', 3000)),
+  });
+}
 
 /**
  * Arma el módulo de viajes: acá se decide qué implementación usa cada puerto.
@@ -86,24 +107,33 @@ import { ValidadorCodigoSimulado } from './infraestructura/validador-codigo.simu
       }),
     },
     {
-      provide: VALIDADOR_CODIGO,
+      provide: TOKEN_SERVICIO,
       inject: [ConfigService],
-      useFactory: (config: ConfigService) =>
+      useFactory: tokenServicioDesdeEntorno,
+    },
+    {
+      provide: VALIDADOR_CODIGO,
+      inject: [ConfigService, TOKEN_SERVICIO],
+      useFactory: (config: ConfigService, token: TokenServicio) =>
         config.get('VALIDADOR_QR', 'simulado') === 'm8'
           ? new ValidadorCodigoM8(
-              proveedoresDesdeEntorno((nombre) => config.get<string>(nombre), Number(config.get('M8_TIMEOUT_MS', 2000))),
+              proveedoresDesdeEntorno(
+                (nombre) => config.get<string>(nombre),
+                Number(config.get('M8_TIMEOUT_MS', 2000)),
+                token,
+              ),
             )
           : new ValidadorCodigoSimulado(),
     },
     {
       provide: REGISTRADOR_COBRO,
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) =>
+      inject: [ConfigService, TOKEN_SERVICIO],
+      useFactory: (config: ConfigService, token: TokenServicio) =>
         config.get('REGISTRO_TARIFA', 'ninguno') === 'm7'
           ? new RegistradorCobroM7(
               config.getOrThrow('M7_URL'),
               Number(config.get('M7_TIMEOUT_MS', 2000)),
-              config.get<string>('M7_TOKEN') || undefined,
+              token ?? (config.get<string>('M7_TOKEN') || undefined),
             )
           : new RegistradorCobroNinguno(),
     },

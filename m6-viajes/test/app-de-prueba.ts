@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from '../src/app.module';
 import { CONFIGURACION_LIMITE, ConfiguracionLimite } from '../src/comun/limite/limite-pedidos.guard';
+import { configurarRutas } from '../src/comun/rutas';
 import { configurarSeguridad } from '../src/comun/seguridad';
 import { ALMACEN_IDEMPOTENCIA, AlmacenIdempotencia } from '../src/comun/idempotencia/almacen';
 import {
@@ -51,6 +52,7 @@ export async function crearApp(opciones: OpcionesApp = {}): Promise<AppDePrueba>
   }
   const modulo = await builder.compile();
   const app = modulo.createNestApplication<NestExpressApplication>({ logger: false });
+  configurarRutas(app);
   configurarSeguridad(app, 'https://front.example');
   await app.init();
   const pool = app.get<Pool | null>(POOL_POSTGRES);
@@ -64,6 +66,10 @@ export async function crearApp(opciones: OpcionesApp = {}): Promise<AppDePrueba>
 const jwt = new JwtService({ secret: SECRETO_TESTS });
 
 export const bearer = (role: string, id: string) => `Bearer ${jwt.sign({ sub: id, role }, { expiresIn: '1h' })}`;
+
+/** Token de servicio con rol de módulo, como los de Keycloak (`grupo-04` → `solicitud-be`). */
+export const bearerModulo = (modulo: string, cliente = `cliente-${modulo}`) =>
+  `Bearer ${jwt.sign({ sub: randomUUID(), azp: cliente, roles: ['SERVICIO', modulo] }, { expiresIn: '1h' })}`;
 
 export function nuevosIds() {
   return {

@@ -201,7 +201,8 @@ Con `VALIDADOR_QR=simulado`, el QR válido es `QR-` seguido del id del viaje.
 
 ### Paso 5 – Finalización (RF-6.5)
 
-Token de **conductor1** → `POST /trips/{id}/complete` con `{ "distanceKm": 12.4 }` y, en el header
+Token de **conductor1** → `POST /trips/{id}/complete` con `{ "distanceKm": 12.4 }` (si se manda `{}`,
+M6 estima la distancia: línea recta hasta el destino × 1,3) y, en el header
 `Idempotency-Key`, cualquier texto (por ejemplo `demo-fin-1`) → `200`, `"state": "COMPLETED"`,
 `closure` con la distancia y la duración.
 

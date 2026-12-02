@@ -4,7 +4,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { DependenciaNoDisponibleError } from '../viajes/aplicacion/errores';
 import { Rol } from '../viajes/dominio/tipos';
-import { AutenticacionGuard, rolDelToken } from './autenticacion.guard';
+import { AutenticacionGuard, modulosDelToken, rolDelToken } from './autenticacion.guard';
 import { ClavesJwks } from './claves-jwks';
 import { NoAutenticadoError } from './errores-http';
 
@@ -33,7 +33,7 @@ function firmar(claims: Record<string, unknown>, opciones: { kid?: string; clave
 
 /** Pedido HTTP mínimo que entiende el guard. */
 function contexto(token: string) {
-  const pedido: { header: (n: string) => string | undefined; actor?: { id: string; role: Rol } } = {
+  const pedido: { header: (n: string) => string | undefined; actor?: { id: string; role: Rol }; modulos?: string[] } = {
     header: (nombre) => (nombre === 'authorization' ? `Bearer ${token}` : undefined),
   };
   const ejecucion = {
@@ -80,6 +80,20 @@ describe('AutenticacionGuard en modo keycloak (tokens de M1)', () => {
   it('token de servicio de M5 (client credentials): solicitud-be + SERVICIO → SYSTEM, id = azp', async () => {
     const actor = await autenticar(firmar({ sub: 'id-interno-keycloak', azp: 'grupo-04', roles: ['solicitud-be', 'SERVICIO'] }));
     expect(actor).toEqual({ id: 'grupo-04', role: Rol.SYSTEM });
+  });
+
+  it('guarda los roles de módulo del servicio; con Keycloak, un servicio sin rol de módulo queda sin permisos', async () => {
+    const m5 = contexto(firmar({ sub: 'x', azp: 'grupo-04', roles: ['solicitud-be', 'SERVICIO'] }));
+    await guard.canActivate(m5.ejecucion);
+    expect(m5.pedido.modulos).toEqual(['solicitud-be']);
+
+    const sinModulo = contexto(firmar({ sub: 'x', azp: 'otro', roles: ['SERVICIO'] }));
+    await guard.canActivate(sinModulo.ejecucion);
+    expect(sinModulo.pedido.modulos).toEqual([]);
+
+    const persona = contexto(firmar({ sub: 'u-1', roles: ['CLIENTE'] }));
+    await guard.canActivate(persona.ejecucion);
+    expect(persona.pedido.modulos).toBeUndefined();
   });
 
   it('sin mapper de roles: los lee de realm_access.roles', async () => {
@@ -144,5 +158,14 @@ describe('rolDelToken', () => {
     [{ roles: ['offline_access'] }, undefined],
   ])('%j → %s', (claims, esperado) => {
     expect(rolDelToken(claims)).toBe(esperado);
+  });
+});
+
+describe('modulosDelToken', () => {
+  it('junta los roles *-be de role, roles y realm_access.roles, sin repetir', () => {
+    expect(
+      modulosDelToken({ role: 'clientes-be', roles: ['SERVICIO', 'Solicitud-BE', 'clientes-be'], realm_access: { roles: ['ubicacion-be'] } }),
+    ).toEqual(['clientes-be', 'solicitud-be', 'ubicacion-be']);
+    expect(modulosDelToken({ roles: ['SERVICIO', 'CLIENTE'] })).toEqual([]);
   });
 });

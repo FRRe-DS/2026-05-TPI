@@ -48,6 +48,14 @@ export function validarConfiguracion(env: Record<string, unknown>): Record<strin
     errores.push('M7_URL es obligatoria cuando REGISTRO_TARIFA=m7');
   }
 
+  // Cliente propio de M6 en Keycloak, para llamar a M8 y M7 con un token que se renueva solo.
+  if (!!env.M1_CLIENTE_ID !== !!env.M1_CLIENTE_SECRETO) {
+    errores.push('M1_CLIENTE_ID y M1_CLIENTE_SECRETO van juntas: falta una de las dos');
+  }
+  if (env.M1_CLIENTE_ID && !env.M1_TOKEN_URL && !env.JWT_EMISOR) {
+    errores.push('Con M1_CLIENTE_ID hace falta JWT_EMISOR (o M1_TOKEN_URL) para saber a qué Keycloak pedir el token');
+  }
+
   const persistencia = env.PERSISTENCIA ?? 'memoria';
   if (persistencia !== 'memoria' && persistencia !== 'postgres') {
     errores.push('PERSISTENCIA debe ser "memoria" o "postgres"');
@@ -76,7 +84,7 @@ export function validarConfiguracion(env: Record<string, unknown>): Record<strin
     errores.push('LOG_FORMATO debe ser "json" o "texto"');
   }
 
-  for (const nombre of ['LIMITE_PEDIDOS_POR_MINUTO', 'LIMITE_PEDIDOS_SERVICIO_POR_MINUTO', 'REDIS_TIMEOUT_MS', 'OUTBOX_INTERVALO_MS', 'OUTBOX_TAMANIO_LOTE', 'RABBITMQ_TIMEOUT_MS', 'PUERTO', 'ESPERA_MINIMA_ARRIBO_MINUTOS', 'M8_TIMEOUT_MS', 'M7_TIMEOUT_MS', 'JWKS_TIMEOUT_MS']) {
+  for (const nombre of ['LIMITE_PEDIDOS_POR_MINUTO', 'LIMITE_PEDIDOS_SERVICIO_POR_MINUTO', 'REDIS_TIMEOUT_MS', 'OUTBOX_INTERVALO_MS', 'OUTBOX_TAMANIO_LOTE', 'RABBITMQ_TIMEOUT_MS', 'PUERTO', 'ESPERA_MINIMA_ARRIBO_MINUTOS', 'M8_TIMEOUT_MS', 'M7_TIMEOUT_MS', 'JWKS_TIMEOUT_MS', 'M1_TOKEN_TIMEOUT_MS']) {
     if (env[nombre] !== undefined && !(Number(env[nombre]) >= 0)) {
       errores.push(`${nombre} debe ser un número`);
     }
