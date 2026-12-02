@@ -108,7 +108,10 @@ Codespaces, desde la pestaña *Puertos*). El usuario y la clave son `m6` / `m6`.
      el `clientId` y el `driverId` usados.
    - Con el token del **DRIVER** de ese viaje: `POST /trips/{id}/arrived`, luego
      `POST /trips/{id}/start` con `{"verificationToken": "QR-<id del viaje>"}` (QR simulado) y
-     por último `POST /trips/{id}/complete` con `{"distanceKm": 4.2}`.
+     por último `POST /trips/{id}/complete` con `{"distanceKm": 4.2}`. Si se manda `{}`, M6 estima
+     la distancia (línea recta hasta el destino × 1,3).
+   - Las rutas canónicas llevan `/api/v1` (`/api/v1/trips`); las de sin prefijo siguen funcionando.
+     En Swagger se elige con el selector **Servers**.
    - `GET /trips/{id}/history` muestra todas las transiciones.
 5. Con `PUBLICADOR_EVENTOS=rabbitmq` (el valor de `.env.example`) los eventos se publican en
    RabbitMQ, como se explica en la sección anterior. Con `PUBLICADOR_EVENTOS=log` aparecen en la
@@ -204,6 +207,11 @@ El detalle está en el paso 23 de `docs/bitacora-del-trabajo.md`.
   `CONDUCTOR` y `OPERADOR` son personas; `SERVICIO` y los roles de módulo (`solicitud-be`,
   `clientes-be`, ...) son servicios (`SYSTEM`). En un token de servicio, el id es el cliente que lo
   pidió (`azp`, por ejemplo `grupo-04`).
+- **Permisos por módulo** (contrato 4.1.0, iguales a los del Grupo 12): sólo M5 (`solicitud-be`) crea
+  viajes; como servicio, sólo M2 (`clientes-be`, filtrando por `clientId`) y M4 (`ubicacion-be`,
+  filtrando por `driverId`) listan, y sólo M2 consulta un viaje por id. Otro módulo recibe `403`. Con
+  Keycloak, un token de servicio sin rol de módulo no tiene esos permisos; los tokens de desarrollo
+  (`npm run token -- SYSTEM`) no se controlan.
 
 Para usar Keycloak, levantar la imagen compartida y configurar M6:
 
@@ -230,6 +238,12 @@ curl -s http://localhost:8080/realms/ds-2026-realm/protocol/openid-connect/token
 ```
 
 Las claves están en el archivo del realm del repo de M1; no se copian acá. El token dura 5 minutos.
+- **Token de M6 para llamar a otros módulos** (M8 para el QR, M7 para el cobro): con
+  `M1_CLIENTE_ID=grupo-05` y `M1_CLIENTE_SECRETO`, M6 pide su propio token con *client credentials*,
+  lo guarda y pide otro 30 segundos antes de que venza. Si el otro módulo responde `401`, lo descarta.
+  Si Keycloak no da el token, el inicio del viaje responde `503` (como si M8 estuviera caído) y el
+  cobro a M7 queda en el log, sin frenar el viaje. Sin esas variables se usan los tokens fijos
+  (`M8_G10_TOKEN`, `M7_TOKEN`), que vencen a los 5 minutos.
 - **Límite de 120 pedidos por minuto por usuario** (1200 para servicios). Al superarlo se responde
   `429` con `Retry-After`, y cada respuesta incluye `RateLimit-Remaining`.
 - **Headers de seguridad** (helmet), cuerpos de hasta 16 KB y CORS cerrado salvo para
@@ -258,6 +272,8 @@ Las claves están en el archivo del realm del repo de M1; no se copian acá. El 
 | `OUTBOX_INTERVALO_MS` | Cada cuánto se publican los eventos pending (0 = nunca) | `1000` |
 | `JWT_SECRETO` | Secreto para verificar los JWT (obligatorio en modo `secreto`, ≥ 16 caracteres) | — |
 | `ESPERA_MINIMA_ARRIBO_MINUTOS` | Espera antes de cancelar por `CLIENT_NO_SHOW` | `5` |
+| `M1_CLIENTE_ID`, `M1_CLIENTE_SECRETO` | Cliente de M6 en Keycloak (`grupo-05`): el token para M8 y M7 se pide y se renueva solo | —, — |
+| `M1_TOKEN_URL`, `M1_TOKEN_TIMEOUT_MS` | Dónde pedir ese token y en cuánto tiempo como máximo | `<JWT_EMISOR>/protocol/openid-connect/token`, `3000` |
 | `VALIDADOR_QR` | `simulado` (código `QR-<tripId>`) o `m8` | `simulado` |
 | `M8_PROVEEDORES`, `M8_TIMEOUT_MS` | M8 a consultar (`g7`, `g10` o ambos) y timeout en ms, si `VALIDADOR_QR=m8` | `g7,g10`, `2000` |
 | `M8_G7_URL`, `M8_G7_RUTA_QR`, `M8_G7_TOKEN` | URL, ruta de validación del QR y JWT de servicio del M8 del Grupo 7 | —, `/api/v1/qr/validaciones`, — |

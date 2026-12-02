@@ -1160,6 +1160,68 @@ grupo-5-dds/
 | RNF-20 Documentación | Cumplido | README, docs/, ADRs |
 | RF-6.1 a RF-6.8 | Cumplido | Dominio + API |
 
+## Paso 26 – Token de servicio que se renueva solo (para integrarse con M8 y M7)
+
+**Por qué:** para la presentación hay que integrarse con al menos otro módulo. Para validar el QR,
+M6 llama a M8 con un token de servicio, pero ese token era un texto fijo copiado en el `.env`
+(`M8_G10_TOKEN`). Los tokens del Keycloak compartido vencen a los 5 minutos: a mitad de la demo, M8
+lo rechazaría y el inicio del viaje daría `503`.
+
+**Qué se hizo:**
+- `src/comun/token-servicio.ts`: `TokenServicioKeycloak` pide el token con *client credentials*
+  (`client_id=grupo-05`), lo guarda y pide otro cuando faltan menos de 30 segundos para que venza.
+  Si llegan varias llamadas juntas, hace un solo pedido. Con `invalidar()` se descarta.
+- El validador del QR (M8) y el registrador del cobro (M7) aceptan ese token o, como antes, un texto
+  fijo. Si el otro módulo responde `401`, el token se descarta y la próxima llamada pide uno nuevo.
+  Si Keycloak no da el token: el inicio responde `503` y no se llama a M8; el cobro a M7 queda en el
+  log y el viaje sigue.
+- Variables nuevas: `M1_CLIENTE_ID`, `M1_CLIENTE_SECRETO` (sólo en el `.env`, nunca en git),
+  `M1_TOKEN_URL` y `M1_TOKEN_TIMEOUT_MS`. Tienen prioridad sobre `M8_*_TOKEN` y `M7_TOKEN`.
+- 11 tests nuevos (128 unitarios en total).
+
+**Prueba real (2/12):** M6 con `VALIDADOR_QR=m8` contra un M8 de prueba que **verifica la firma**
+del token con el JWKS del Keycloak, su vencimiento y el rol `SERVICIO`. El token de `grupo-05` trae
+los roles `SERVICIO` y `viajes-be` (lo que exige el M8 del Grupo 10). Se hicieron dos viajes
+separados por 5 minutos y medio: el QR real de M8 inició los dos viajes, y el segundo usó un token
+nuevo, pedido solo después de que venciera el primero.
+
+**Lo que surgió al coordinar con M8:** M8 escuchaba en el exchange `movilidad.eventos` (lo que
+propusimos en octubre), pero publicamos en `m6.events` (contrato con el Grupo 12). Se les pidió que
+se enlacen a `m6.events` con `trip.#`, y se les aclaró que `TripCancelled` no trae `detail`. El plan
+para la presentación está en `docs/plan-integracion.md`.
+
+## Paso 27 – Contrato 4.1.0 del Grupo 12 (pedido para M3)
+
+**Por qué:** el Grupo 12 subió el contrato compartido a la versión 4.1.0 y lo necesitaban
+alineado para M3. Nuestro `contratos/openapi.yaml` seguía en 1.0.0. Los eventos no cambiaron.
+
+**Qué cambió y qué se hizo en M6:**
+- **Se copió su `openapi.yaml`** (4.1.0) a `contratos/`. Swagger lo toma de ahí, con `/api/v1`
+  como servidor por defecto.
+- **Prefijo `/api/v1`** con alias sin prefijo (`src/comun/rutas.ts`): las dos formas llegan al
+  mismo endpoint. El `Location` de `POST /trips` conserva la forma con la que llegó el pedido.
+- **Permisos por módulo** (iguales a los del Grupo 12): el guard guarda los roles `*-be` del token
+  (`modulosDelToken`). Sólo `solicitud-be` (M5) crea viajes; como servicio, sólo `clientes-be` (M2,
+  con `clientId`) y `ubicacion-be` (M4, con `driverId`) listan, y sólo `clientes-be` consulta un
+  viaje por id. Lo demás, `403`. Con Keycloak un servicio sin rol de módulo no tiene permisos (se
+  rechaza por defecto); los tokens HS256 de desarrollo sin rol de módulo no se controlan, igual que
+  el modo demo del Grupo 12.
+- **`distanceKm` opcional al finalizar** (`dominio/distancia.ts`): si no viene, se estima la línea
+  recta (Haversine) desde el origen hasta el punto final (o el destino) × 1,3, redondeada a un
+  decimal y con mínimo 0,1 km. Misma fórmula que el Grupo 12. `finalLatitude` y `finalLongitude`
+  van juntas o ninguna (`400`).
+- Tests: 133 unitarios y 91 de integración (con PostgreSQL, Redis y RabbitMQ), todos en verde.
+
+**Prueba real (2/12)** con tokens del Keycloak compartido: la demo completa dio todo lo esperado.
+Además, `grupo-04` (M5, `solicitud-be`) crea por `/api/v1/trips` (`201`, `Location` con
+`/api/v1`); `grupo-02` (M3, `conductores-be`) recibe `403` al crear y al listar; `grupo-05` recibe
+`403` al consultar un viaje; finalizar sin `distanceKm` estimó 20,2 km entre Resistencia y
+Corrientes.
+
+**Para avisar a M3:** con la 4.1.0, `conductores-be` sólo recibe los eventos (por ejemplo
+`TripCompleted` para liberar al conductor). Si necesita consultar viajes por REST, hay que agregarlo
+al contrato con el Grupo 12.
+
 ## Próximos pasos
 
 1. **Mandar los mensajes** de `docs/acuerdos-con-otros-grupos.md`, empezando por M5, M8 (ya hay uno para cada grupo), la
@@ -1168,7 +1230,7 @@ grupo-5-dds/
 2. **TP2 – lo que queda:**
    - **Seguridad con M1:** ~~validar los tokens reales de M1~~ hecho en el paso 25
      (`AUTENTICACION=keycloak`). Falta probarlo contra el Keycloak compartido real.
-   - **Contrato 4.0.0 del Grupo 12:** prefijo `/api/v1` (con alias sin prefijo), `503` declarado en
+   - ~~**Contrato 4.0.0 del Grupo 12**~~ hecho en el paso 27 (4.1.0). Lo que decía: prefijo `/api/v1` (con alias sin prefijo), `503` declarado en
      todas las operaciones y permisos por módulo: `POST /trips` sólo con `solicitud-be` (M5),
      `GET /trips` como servicio sólo `clientes-be` (M2) y `ubicacion-be` (M4), y `GET /trips/{id}`
      como servicio sólo `clientes-be`. Después, copiar su `openapi.yaml`.
@@ -1184,7 +1246,7 @@ grupo-5-dds/
    - **Correr lo que faltó probar del paso 22:** `npm run test:infra` (16 tests con PostgreSQL,
      Redis y RabbitMQ) y M6 en Docker con `REGISTRO_TARIFA=m7`
      (`M7_URL=http://host.docker.internal:8000`).
-4. **Token de servicio que se renueve solo** (para M7 y M8; va junto con "Seguridad con M1"):
+4. ~~**Token de servicio que se renueve solo**~~ hecho en el paso 26 (`M1_CLIENTE_ID`). Lo que sigue era el plan original:
    - **Problema:** hoy M6 manda a M7 y a M8 un token fijo, copiado a mano en el `.env`
      (`M7_TOKEN`, `M8_G7_TOKEN`, `M8_G10_TOKEN`). Los tokens de Keycloak vencen (5 minutos por
      defecto, y el realm `ds-2026-realm` no cambia ese valor). Cuando M7 y M8 validen tokens, un

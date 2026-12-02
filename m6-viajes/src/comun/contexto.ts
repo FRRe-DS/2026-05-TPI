@@ -7,10 +7,12 @@ import { Contexto } from '../viajes/aplicacion/viajes.service';
 export interface PedidoConContexto extends Request {
   correlationId: string;
   actor?: Actor;
+  /** Roles de módulo del token de servicio (ver modulosDelToken). */
+  modulos?: string[];
 }
 
 /** Inyecta en el controlador el actor autenticado y el id de correlación del pedido. */
 export const Ctx = createParamDecorator((_: unknown, ejecucion: ExecutionContext): Contexto => {
   const pedido = ejecucion.switchToHttp().getRequest<PedidoConContexto>();
-  return { actor: pedido.actor as Actor, correlationId: pedido.correlationId };
+  return { actor: pedido.actor as Actor, correlationId: pedido.correlationId, modulos: pedido.modulos };
 });

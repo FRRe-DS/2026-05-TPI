@@ -11,10 +11,11 @@ import {
   TipoVehiculo,
   TransicionViaje,
 } from './tipos';
+import { DISTANCIA_MINIMA_KM, estimarDistanciaViajeKm } from './distancia';
 
 const LARGO_MAXIMO_DETALLE = 500;
 /** Mismo mínimo que el contrato del Grupo 12: un viaje de 0 km no es un viaje. */
-export const DISTANCIA_MINIMA_KM = 0.1;
+export { DISTANCIA_MINIMA_KM };
 
 export interface ConfiguracionViaje {
   /** Minutos que el conductor debe esperar tras el arribo antes de cancelar por CLIENTE_NO_SE_PRESENTO (R6-04). */
@@ -57,8 +58,8 @@ export interface ViajeProps extends DatosNuevoViaje {
 }
 
 export interface DatosFinalizacion {
-  /** Kilómetros recorridos (decimal). */
-  distanceKm: number;
+  /** Kilómetros recorridos (decimal). Si no viene, se estima (contrato 4.1.0). */
+  distanceKm?: number;
   finalLatitude?: number;
   finalLongitude?: number;
 }
@@ -125,14 +126,26 @@ export class Viaje {
   finalizar(actor: Actor, datos: DatosFinalizacion, ahora: Date): void {
     this.verificarPertenencia(actor, AccionViaje.COMPLETE);
     const hacia = resolverTransicion(this.state, AccionViaje.COMPLETE, actor.role);
-    if (!Number.isFinite(datos.distanceKm) || datos.distanceKm < DISTANCIA_MINIMA_KM) {
+    if ((datos.finalLatitude === undefined) !== (datos.finalLongitude === undefined)) {
+      throw new DatosInvalidosError('finalLatitude y finalLongitude se envían juntas o ninguna');
+    }
+    if (datos.distanceKm !== undefined && (!Number.isFinite(datos.distanceKm) || datos.distanceKm < DISTANCIA_MINIMA_KM)) {
       throw new DatosInvalidosError(`distanceKm debe ser un número mayor o igual a ${DISTANCIA_MINIMA_KM}`);
     }
+    // Sin distancia informada: línea recta desde el origen hasta el punto final (o el destino) × 1,3.
+    const distanceKm =
+      datos.distanceKm ??
+      estimarDistanciaViajeKm(
+        { latitude: this.props.originLatitude, longitude: this.props.originLongitude },
+        datos.finalLatitude !== undefined && datos.finalLongitude !== undefined
+          ? { latitude: datos.finalLatitude, longitude: datos.finalLongitude }
+          : { latitude: this.props.destinationLatitude, longitude: this.props.destinationLongitude },
+      );
     // iniciadoEn siempre está definido en EN_CURSO, que es el único estado desde el que se finaliza.
     const inicio = this.props.startedAt as Date;
     this.props.completedAt = ahora;
     this.props.closure = {
-      distanceKm: datos.distanceKm,
+      distanceKm,
       durationSeconds: Math.max(0, Math.round((ahora.getTime() - inicio.getTime()) / 1000)),
       finalLatitude: datos.finalLatitude,
       finalLongitude: datos.finalLongitude,

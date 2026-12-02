@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { RegistradorCobro } from '../aplicacion/puertos';
 import { Viaje } from '../dominio/viaje';
+import { descartarToken, TokenServicio, tokenParaEnviar } from '../../comun/token-servicio';
 
 /**
  * Le avisa a M7 (Tarifas, Pagos y Liquidaciones) lo que tiene que cobrar.
@@ -27,7 +28,7 @@ export class RegistradorCobroM7 implements RegistradorCobro {
   constructor(
     urlBase: string,
     private readonly timeoutMs: number,
-    private readonly tokenServicio?: string,
+    private readonly tokenServicio?: TokenServicio,
   ) {
     this.urlBase = urlBase.replace(/\/+$/, '');
   }
@@ -98,14 +99,22 @@ export class RegistradorCobroM7 implements RegistradorCobro {
     const headers: Record<string, string> = { 'X-Request-Id': correlationId };
     if (cuerpo) headers['Content-Type'] = 'application/json';
     if (claveIdempotencia) headers['Idempotency-Key'] = claveIdempotencia;
-    if (this.tokenServicio) headers.Authorization = `Bearer ${this.tokenServicio}`;
     try {
-      return await fetch(this.urlBase + ruta, {
+      const token = await tokenParaEnviar(this.tokenServicio);
+      if (token) headers.Authorization = `Bearer ${token}`;
+    } catch (error) {
+      this.logger.error(`No se pudo obtener el token de servicio para M7 (${metodo} ${ruta}): ${String(error)}`);
+      return null;
+    }
+    try {
+      const respuesta = await fetch(this.urlBase + ruta, {
         method: metodo,
         headers,
         body: cuerpo ? JSON.stringify(cuerpo) : undefined,
         signal: AbortSignal.timeout(this.timeoutMs),
       });
+      if (respuesta.status === 401) descartarToken(this.tokenServicio);
+      return respuesta;
     } catch (error) {
       this.logger.error(`M7 no respondió a ${metodo} ${ruta}: ${String(error)}`);
       return null;

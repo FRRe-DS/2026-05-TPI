@@ -6,7 +6,7 @@ import { ResultadoValidacionCodigo, ValidadorCodigoVerificacion } from '../src/v
 import { RegistroJson } from '../src/comun/registro/registro-json';
 import { RelevadorDeEventos } from '../src/viajes/aplicacion/relevador-de-eventos';
 import { PublicadorEventosEnLog } from '../src/viajes/infraestructura/publicador-eventos.log';
-import { bearer, crearApp, cuerpoCrearViaje, nuevosIds } from './app-de-prueba';
+import { bearer, bearerModulo, crearApp, cuerpoCrearViaje, nuevosIds } from './app-de-prueba';
 
 const M5 = bearer('SYSTEM', 'm5-despacho');
 const OPERATOR = bearer('OPERATOR', randomUUID());
@@ -512,6 +512,81 @@ describe('API de viajes (integración)', () => {
       const respuestas = await Promise.all([finalizar(), finalizar(), finalizar()]);
       expect(respuestas.map((r) => r.status).sort()).toEqual([200, 409, 409]);
       expect((await eventosDe(v.id)).filter((e) => e.eventType === 'TripCompleted')).toHaveLength(1);
+    });
+  });
+
+  describe('contrato 4.1.0 compartido con el Grupo 12', () => {
+    it('las rutas con /api/v1 y sin prefijo llegan al mismo endpoint', async () => {
+      const ids = nuevosIds();
+      const res = await http.post('/api/v1/trips').set('Authorization', M5).send(cuerpoCrearViaje(ids)).expect(201);
+      expect(res.headers.location).toBe(`/api/v1/trips/${res.body.id}`);
+      await http.get(`/api/v1/trips/${res.body.id}`).set('Authorization', OPERATOR).expect(200);
+      await http.get(`/trips/${res.body.id}`).set('Authorization', OPERATOR).expect(200);
+      await http.get('/api/v1/health').expect(200);
+      const alias = await http.post('/trips').set('Authorization', M5).send(cuerpoCrearViaje()).expect(201);
+      expect(alias.headers.location).toBe(`/trips/${alias.body.id}`);
+    });
+
+    describe('permisos por módulo', () => {
+      it('sólo M5 (solicitud-be) crea viajes', async () => {
+        await http.post('/api/v1/trips').set('Authorization', bearerModulo('solicitud-be')).send(cuerpoCrearViaje()).expect(201);
+        const res = await http.post('/api/v1/trips').set('Authorization', bearerModulo('clientes-be')).send(cuerpoCrearViaje()).expect(403);
+        expect(res.body.code).toBe('FORBIDDEN');
+      });
+
+      it('GET /trips: M2 por clientId y M4 por driverId; otro módulo o filtro cruzado, 403', async () => {
+        const v = await crearViaje();
+        const m2 = bearerModulo('clientes-be');
+        const m4 = bearerModulo('ubicacion-be');
+        const lista = await http.get(`/api/v1/trips?clientId=${v.ids.clientId}`).set('Authorization', m2).expect(200);
+        expect(lista.body.items.map((t: { id: string }) => t.id)).toEqual([v.id]);
+        await http.get(`/api/v1/trips?driverId=${v.ids.driverId}`).set('Authorization', m4).expect(200);
+        await http.get(`/api/v1/trips?driverId=${v.ids.driverId}`).set('Authorization', m2).expect(403);
+        await http.get(`/api/v1/trips?clientId=${v.ids.clientId}`).set('Authorization', m4).expect(403);
+        await http.get(`/api/v1/trips?clientId=${v.ids.clientId}&driverId=${v.ids.driverId}`).set('Authorization', m2).expect(403);
+        await http.get(`/api/v1/trips?clientId=${v.ids.clientId}`).set('Authorization', bearerModulo('conductores-be')).expect(403);
+        await http.get('/api/v1/trips').set('Authorization', m2).expect(400);
+      });
+
+      it('GET /trips/{id}: sólo M2 (clientes-be) entre los módulos', async () => {
+        const v = await crearViaje();
+        await http.get(`/api/v1/trips/${v.id}`).set('Authorization', bearerModulo('clientes-be')).expect(200);
+        const res = await http.get(`/api/v1/trips/${v.id}`).set('Authorization', bearerModulo('solicitud-be')).expect(403);
+        expect(res.body.code).toBe('FORBIDDEN');
+      });
+    });
+
+    describe('distanceKm opcional al finalizar', () => {
+      it('sin distanceKm la estima hasta el destino (línea recta × 1,3)', async () => {
+        const v = await viajeEnCurso();
+        const fin = await http.post(`/api/v1/trips/${v.id}/complete`).set('Authorization', v.conductor).send({}).expect(200);
+        expect(fin.body.closure.distanceKm).toBe(2.8);
+        expect(fin.body.distanceKm).toBe(2.8);
+        const [, , , completado] = await eventosDe(v.id);
+        expect(completado.payload).toMatchObject({ closure: { distanceKm: 2.8 } });
+      });
+
+      it('con el punto final, estima hasta ahí; si viene distanceKm, usa ese valor', async () => {
+        const a = await viajeEnCurso();
+        const finA = await http
+          .post(`/api/v1/trips/${a.id}/complete`)
+          .set('Authorization', a.conductor)
+          .send({ finalLatitude: -34.6, finalLongitude: -58.38 })
+          .expect(200);
+        expect(finA.body.closure.distanceKm).toBe(0.6);
+
+        const b = await viajeEnCurso();
+        const finB = await http.post(`/api/v1/trips/${b.id}/complete`).set('Authorization', b.conductor).send({ distanceKm: 9.9 }).expect(200);
+        expect(finB.body.closure.distanceKm).toBe(9.9);
+      });
+
+      it('una sola coordenada del punto final es 400 y el viaje sigue en curso', async () => {
+        const v = await viajeEnCurso();
+        const res = await http.post(`/api/v1/trips/${v.id}/complete`).set('Authorization', v.conductor).send({ finalLatitude: -34.6 }).expect(400);
+        expect(res.body.code).toBe('VALIDATION');
+        const viaje = await http.get(`/trips/${v.id}`).set('Authorization', v.conductor).expect(200);
+        expect(viaje.body.state).toBe('IN_PROGRESS');
+      });
     });
   });
 });

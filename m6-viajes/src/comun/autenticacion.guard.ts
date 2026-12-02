@@ -61,6 +61,18 @@ export function rolDelToken(claims: Pick<ClaimsToken, 'role' | 'roles' | 'realm_
   return roles.find((r) => r !== Rol.SYSTEM) ?? roles[0];
 }
 
+/**
+ * Roles de módulo del token (`solicitud-be`, `clientes-be`, ...). Con ellos se decide qué módulo
+ * puede hacer qué (contrato 4.1.0): sólo M5 crea viajes, sólo M2 y M4 listan, sólo M2 consulta uno.
+ */
+export function modulosDelToken(claims: Pick<ClaimsToken, 'role' | 'roles' | 'realm_access'>): string[] {
+  const nombres = [claims.role, ...lista(claims.roles), ...lista(claims.realm_access?.roles)]
+    .filter((r): r is string => typeof r === 'string')
+    .map((r) => r.trim().toLowerCase())
+    .filter((r) => /^[a-z0-9]+-be$/.test(r));
+  return [...new Set(nombres)];
+}
+
 /** Id del que llama. En un token de servicio de Keycloak, el `sub` es un id interno: vale el cliente (`azp`). */
 function idDelToken(claims: ClaimsToken, rol: Rol): string | undefined {
   const candidatos =
@@ -131,6 +143,13 @@ export class AutenticacionGuard implements CanActivate {
     }
 
     pedido.actor = { id, role: rol };
+    if (rol === Rol.SYSTEM) {
+      // Con Keycloak, un servicio sin rol de módulo no tiene permisos de módulo (se rechaza por defecto,
+      // como en el Grupo 12). Los tokens de desarrollo (modo secreto, `npm run token`) pueden no traerlo:
+      // ahí no se controla el módulo.
+      const modulos = modulosDelToken(claims);
+      pedido.modulos = this.config.modo === 'keycloak' || modulos.length > 0 ? modulos : undefined;
+    }
     return true;
   }
 

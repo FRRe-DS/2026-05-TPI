@@ -78,10 +78,14 @@ export class IniciarViajeDto {
 }
 
 export class FinalizarViajeDto {
-  /** Kilómetros recorridos, con decimales (por ejemplo 6.4). */
+  /**
+   * Kilómetros recorridos, con decimales (por ejemplo 6.4). Opcional: si no viene, M6 la estima con
+   * el origen y el punto final del viaje (contrato 4.1.0).
+   */
+  @IsOptional()
   @IsNumber()
   @Min(0.1)
-  distanceKm!: number;
+  distanceKm?: number;
 
   @IsOptional()
   @IsNumber()

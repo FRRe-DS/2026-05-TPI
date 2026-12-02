@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { DependenciaNoDisponibleError } from '../aplicacion/errores';
 import { ResultadoValidacionCodigo, ValidadorCodigoVerificacion } from '../aplicacion/puertos';
+import { descartarToken, TokenServicio, tokenParaEnviar } from '../../comun/token-servicio';
 
 /**
  * Valida el QR de inicio de viaje (RF-6.4) contra las implementaciones de M8 (RF-8.3).
@@ -31,8 +32,8 @@ export interface ConfiguracionProveedorM8 {
   urlBase: string;
   /** Ruta de validación. Si no se indica, se usa la del contrato publicado por el grupo. */
   ruta?: string;
-  /** JWT de servicio emitido por M1 para llamar a este M8. */
-  tokenServicio?: string;
+  /** Token de servicio emitido por M1: se renueva solo (TokenServicioKeycloak) o es un texto fijo. */
+  tokenServicio?: TokenServicio;
 }
 
 /** Resultado de preguntarle a un solo M8. */
@@ -65,8 +66,12 @@ export class ProveedorQrM8 {
       // respuesta original en lugar de un 409 por "ya usado".
       'Idempotency-Key': claveIdempotencia(tripId, code),
     };
-    if (this.config.tokenServicio) {
-      headers.Authorization = `Bearer ${this.config.tokenServicio}`;
+    try {
+      const token = await tokenParaEnviar(this.config.tokenServicio);
+      if (token) headers.Authorization = `Bearer ${token}`;
+    } catch (error) {
+      this.logger.error(`No se pudo obtener el token de servicio para ${this.nombre}: ${String(error)}`);
+      return 'NO_DISPONIBLE';
     }
     const cuerpo = { token: code, viajeId: tripId };
 
@@ -89,6 +94,8 @@ export class ProveedorQrM8 {
     }
     if (respuesta.status === 401 || respuesta.status === 403) {
       // No es un QR inválido: es un problema de credenciales entre módulos. No culpar al conductor.
+      // La próxima llamada pide un token nuevo, por si este se revocó.
+      descartarToken(this.config.tokenServicio);
       this.logger.error(`${this.nombre} rechazó la autenticación de M6 (${respuesta.status}); revisar el token de servicio`);
       return 'NO_DISPONIBLE';
     }
@@ -138,8 +145,16 @@ function claveIdempotencia(tripId: string, code: string): string {
   return 'm6-qr-' + createHash('sha256').update(`${tripId}:${code}`).digest('hex').slice(0, 32);
 }
 
-/** Arma los proveedores a partir de las variables de entorno (ver .env.example). */
-export function proveedoresDesdeEntorno(get: (nombre: string) => string | undefined, timeoutMs: number): ProveedorQrM8[] {
+/**
+ * Arma los proveedores a partir de las variables de entorno (ver .env.example).
+ * Si M6 tiene su propio cliente de Keycloak (tokenM1), se usa ese token para todos los M8; si no,
+ * el texto fijo de M8_<GRUPO>_TOKEN, si existe.
+ */
+export function proveedoresDesdeEntorno(
+  get: (nombre: string) => string | undefined,
+  timeoutMs: number,
+  tokenM1?: TokenServicio,
+): ProveedorQrM8[] {
   return variantesConfiguradas(get('M8_PROVEEDORES')).map((variante) => {
     const prefijo = `M8_${variante.toUpperCase()}`;
     return new ProveedorQrM8(
@@ -147,7 +162,7 @@ export function proveedoresDesdeEntorno(get: (nombre: string) => string | undefi
         variante,
         urlBase: get(`${prefijo}_URL`) ?? '',
         ruta: get(`${prefijo}_RUTA_QR`) || undefined,
-        tokenServicio: get(`${prefijo}_TOKEN`) || undefined,
+        tokenServicio: tokenM1 ?? (get(`${prefijo}_TOKEN`) || undefined),
       },
       timeoutMs,
     );

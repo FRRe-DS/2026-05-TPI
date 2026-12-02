@@ -37,6 +37,21 @@ import {
 export interface Contexto {
   actor: Actor;
   correlationId: string;
+  /**
+   * Roles de módulo del token de servicio (`solicitud-be`, `clientes-be`, ...). Si es undefined
+   * (token de desarrollo sin rol de módulo), no se controla qué módulo llama.
+   */
+  modulos?: readonly string[];
+}
+
+/** Permisos por módulo del contrato 4.1.0, iguales a los del Grupo 12. */
+const MODULO_M5 = 'solicitud-be';
+const MODULO_M2 = 'clientes-be';
+const MODULO_M4 = 'ubicacion-be';
+
+/** True si quien llama es un servicio con permisos de módulo y no tiene ninguno de los indicados. */
+function moduloNoAutorizado(ctx: Contexto, ...permitidos: string[]): boolean {
+  return ctx.actor.role === Rol.SYSTEM && ctx.modulos !== undefined && !ctx.modulos.some((m) => permitidos.includes(m));
 }
 
 /** Versión del If-Match, si el cliente la envió. */
@@ -71,6 +86,9 @@ export class ViajesService {
     if (ctx.actor.role !== Rol.SYSTEM) {
       throw new AccionNoPermitidaError(ctx.actor.role, AccionViaje.CREATE, 'sólo M5 (servicio) crea viajes');
     }
+    if (moduloNoAutorizado(ctx, MODULO_M5)) {
+      throw new ConsultaNoPermitidaError('Sólo el módulo de despacho M5 (solicitud-be) puede crear viajes');
+    }
     const existente = await this.repositorio.buscarPorSolicitud(datos.requestId);
     if (existente) {
       return { viaje: this.mismosDatos(existente, datos), creado: false };
@@ -93,6 +111,9 @@ export class ViajesService {
   }
 
   async obtener(tripId: string, ctx: Contexto): Promise<Viaje> {
+    if (moduloNoAutorizado(ctx, MODULO_M2)) {
+      throw new ConsultaNoPermitidaError('Sólo el módulo M2 (clientes-be) puede consultar un viaje por id');
+    }
     const viaje = await this.repositorio.buscarPorId(tripId);
     if (!viaje || !this.puedeVer(viaje, ctx.actor)) {
       throw new ViajeNoEncontradoError(tripId);
@@ -116,6 +137,15 @@ export class ViajesService {
       efectivos.driverId = actor.id;
     } else if (actor.role === Rol.SYSTEM && !filtros.clientId && !filtros.driverId) {
       throw new DatosInvalidosError('Un servicio debe indicar clientId o driverId');
+    } else if (actor.role === Rol.SYSTEM && ctx.modulos !== undefined) {
+      // M2 lista el historial de un cliente (RF-2.4) y M4 el de un conductor (RF-4.7); nadie más.
+      const m2 = ctx.modulos.includes(MODULO_M2) && !!filtros.clientId && !filtros.driverId;
+      const m4 = ctx.modulos.includes(MODULO_M4) && !!filtros.driverId && !filtros.clientId;
+      if (!m2 && !m4) {
+        throw new ConsultaNoPermitidaError(
+          'Sólo M2 (clientes-be, filtrando por clientId) y M4 (ubicacion-be, filtrando por driverId) listan viajes',
+        );
+      }
     }
     return this.repositorio.listar(efectivos);
   }

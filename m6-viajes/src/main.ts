@@ -5,6 +5,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { configurarDocumentacion } from './comun/documentacion';
 import { RegistroJson } from './comun/registro/registro-json';
+import { configurarRutas } from './comun/rutas';
 import { configurarSeguridad } from './comun/seguridad';
 
 async function bootstrap(): Promise<void> {
@@ -16,6 +17,7 @@ async function bootstrap(): Promise<void> {
   } else {
     app.flushLogs();
   }
+  configurarRutas(app);
   configurarSeguridad(app);
   configurarDocumentacion(app);
   // Al recibir SIGTERM (docker stop) o SIGINT (Ctrl + C) cierra el servidor y las conexiones a la base.
