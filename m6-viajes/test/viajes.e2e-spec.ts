@@ -183,6 +183,14 @@ describe('API de viajes (integración)', () => {
       expect(res.body.code).toBe('FORBIDDEN');
     });
 
+    it('repetir el requestId de un viaje existente sin ser servicio también es 403 (no devuelve el viaje)', async () => {
+      const cuerpo = cuerpoCrearViaje();
+      await http.post('/trips').set('Authorization', M5).send(cuerpo).expect(201);
+      const res = await http.post('/trips').set('Authorization', bearer('DRIVER', cuerpo.driverId)).send(cuerpo).expect(403);
+      expect(res.body.code).toBe('FORBIDDEN');
+      expect(res.body.id).toBeUndefined();
+    });
+
     it('valida el cuerpo e informa cada campo inválido', async () => {
       const cuerpo = { ...cuerpoCrearViaje(), vehicleType: 'CAMION', originLatitude: 200, originLongitude: 0, };
       const res = await http.post('/trips').set('Authorization', M5).send(cuerpo).expect(400);
@@ -228,6 +236,8 @@ describe('API de viajes (integración)', () => {
         updatedAt: expect.any(String),
         closure: { distanceKm: 4.2, durationSeconds: expect.any(Number) },
       });
+      // El viaje del test dura segundos: el contrato pide durationMinutes con mínimo 1, nunca 0.
+      expect(fin.body.durationMinutes).toBe(1);
 
       const history = await http.get(`/trips/${v.id}/history`).set('Authorization', v.cliente).expect(200);
       expect(history.body.transitions.map((t: { to: string }) => t.to)).toEqual([

@@ -32,7 +32,7 @@ export function viajeAJson(viaje: Viaje) {
     cancelledAt: iso(v.cancelledAt),
     // Mismos campos que el Trip del Grupo 12; `closure` conserva el detalle (segundos y ubicación final).
     distanceKm: v.closure?.distanceKm ?? null,
-    durationMinutes: v.closure ? Math.round(v.closure.durationSeconds / 60) : null,
+    durationMinutes: v.closure ? Math.max(1, Math.round(v.closure.durationSeconds / 60)) : null,
     closure: v.closure && {
       distanceKm: v.closure.distanceKm,
       durationSeconds: v.closure.durationSeconds,
@@ -62,7 +62,7 @@ export function resumenAJson(viaje: Viaje) {
     createdAt: iso(v.createdAt),
     completedAt: iso(v.completedAt),
     distanceKm: v.closure?.distanceKm ?? null,
-    durationMinutes: v.closure ? Math.round(v.closure.durationSeconds / 60) : null,
+    durationMinutes: v.closure ? Math.max(1, Math.round(v.closure.durationSeconds / 60)) : null,
   };
 }
 
