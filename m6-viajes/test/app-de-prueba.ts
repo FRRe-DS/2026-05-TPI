@@ -20,6 +20,8 @@ import { PublicadorEventosEnLog } from '../src/viajes/infraestructura/publicador
 import { Pool } from 'pg';
 import { POOL_POSTGRES } from '../src/viajes/infraestructura/postgres/conexion';
 import { SECRETO_TESTS } from './entorno';
+import { EMISOR_TOKENS_PRUEBA } from '../src/interfaz/interfaz.controller';
+import { EmisorTokensDePrueba } from '../src/interfaz/tokens-de-prueba';
 
 
 export interface AppDePrueba {
@@ -33,6 +35,8 @@ export interface OpcionesApp {
   almacenIdempotencia?: AlmacenIdempotencia;
   limite?: ConfiguracionLimite;
   registradorCobro?: RegistradorCobro;
+  /** Enciende el panel de pruebas de /cliente con este emisor de tokens (como INTERFAZ_PRUEBAS=true). */
+  emisorTokensPrueba?: EmisorTokensDePrueba;
 }
 
 /** Levanta la aplicación completa, opcionalmente reemplazando el validador de QR o el almacén de idempotencia. */
@@ -46,6 +50,9 @@ export async function crearApp(opciones: OpcionesApp = {}): Promise<AppDePrueba>
   }
   if (opciones.registradorCobro) {
     builder = builder.overrideProvider(REGISTRADOR_COBRO).useValue(opciones.registradorCobro);
+  }
+  if (opciones.emisorTokensPrueba) {
+    builder = builder.overrideProvider(EMISOR_TOKENS_PRUEBA).useValue(opciones.emisorTokensPrueba);
   }
   if (opciones.almacenIdempotencia) {
     builder = builder.overrideProvider(ALMACEN_IDEMPOTENCIA).useValue(opciones.almacenIdempotencia);

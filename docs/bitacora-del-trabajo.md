@@ -1119,6 +1119,7 @@ Redis y RabbitMQ; M6 con `AUTENTICACION=keycloak`):
 ```
 grupo-5-dds/
 ├── .github/workflows/m6-viajes.yml   # CI: tests, contratos e imagen en cada push
+├── .vscode/                          # F5 levanta el servicio y abre la interfaz del cliente
 ├── README.md                         # cómo levantar y probar todo
 ├── contratos/
 │   ├── openapi.yaml                   # API de M6
@@ -1132,6 +1133,7 @@ grupo-5-dds/
 └── m6-viajes/                        # servicio NestJS
     ├── src/                          # código (dominio, aplicación, infraestructura, http, común)
     ├── test/                         # tests de integración
+    ├── interfaz-cliente/             # interfaz del cliente que se sirve en /cliente
     ├── migraciones/                  # esquema de la base
     ├── Dockerfile                    # imagen del servicio
     ├── docker-compose.yml            # PostgreSQL + RabbitMQ + Redis + servicio
@@ -1159,6 +1161,7 @@ grupo-5-dds/
 | RNF-13 Resiliencia (TP2) | Cumplido | Timeouts con M8, RabbitMQ y Redis; eventos que esperan si el broker se cae; sin Redis se sigue operando; sobrevive a la caída de PostgreSQL |
 | RNF-20 Documentación | Cumplido | README, docs/, ADRs |
 | RF-6.1 a RF-6.8 | Cumplido | Dominio + API |
+| RNF-15 Usabilidad (TP3) | Avanzado | Interfaz del cliente en `/cliente` con estados de espera, cancelación, error y recuperación (paso 28) |
 
 ## Paso 26 – Token de servicio que se renueva solo (para integrarse con M8 y M7)
 
@@ -1221,6 +1224,48 @@ Corrientes.
 **Para avisar a M3:** con la 4.1.0, `conductores-be` sólo recibe los eventos (por ejemplo
 `TripCompleted` para liberar al conductor). Si necesita consultar viajes por REST, hay que agregarlo
 al contrato con el Grupo 12.
+
+## Paso 28 – Interfaz del cliente conectada a M6
+
+**Por qué:** la cátedra pidió una interfaz simple que muestre los estados del viaje y sus cambios
+desde el punto de vista del cliente. El boceto del 28/10 usaba datos fijos y no estaba en este
+repositorio. Para la defensa se necesitaba que mostrara viajes reales de M6 y que desde la misma
+página se pudieran hacer las pruebas.
+
+**Qué se hizo:**
+- **Página en `/cliente`** (`m6-viajes/interfaz-cliente/`: `index.html`, `estilos.css`, `app.js`, sin
+  bibliotecas). La sirve el propio servicio (`src/interfaz/`), así no necesita CORS ni otro servidor.
+  Es pública como `/health`; los datos del viaje siguen exigiendo token.
+- **Datos reales:** el celular consulta `GET /api/v1/trips/{id}` cada 2 segundos con el token del
+  cliente y, si cambió la versión, trae `/history`. Muestra estado, etapas, historial con horas y
+  motivos, distancia y duración al finalizar, quién canceló y si hay redespacho. El cargo de
+  cancelación se decide con la misma regla R6-05 del dominio.
+- **Casos que se agregaron al boceto:** código QR al llegar el conductor (RF-6.4), aviso del cargo
+  antes de confirmar la cancelación, cancelación del conductor con búsqueda de otro conductor y con
+  "el cliente no se presentó" (RF-6.7), cancelación del operador, y los estados de error y
+  recuperación de RNF-15: cancelación rechazada y sin conexión con reintento.
+- **Cancelación del cliente:** se envía con `If-Match` (la versión que el cliente veía al abrir la
+  hoja) e `Idempotency-Key`. Si el viaje cambió en el medio, M6 responde `412` y la pantalla lo explica.
+- **Panel de pruebas:** crea el viaje como M5 y hace las acciones del conductor y del operador.
+  Registra cada pedido con su respuesta real. Los tokens salen de `POST /cliente/tokens`, que sólo
+  existe con `INTERFAZ_PRUEBAS=true`: en modo `secreto` firma tokens como `npm run token` y en modo
+  `keycloak` los pide al Keycloak compartido como `npm run token:keycloak`.
+- **VS Code:** `.vscode/launch.json` tiene dos configuraciones (con Docker y sin Docker). Con F5
+  se levanta el servicio y, al aparecer `Interfaz del cliente lista en ...`, se abre la página en el
+  navegador.
+- `Dockerfile` copia `interfaz-cliente/`; `docker-compose.yml` y `.env.example` incluyen
+  `INTERFAZ_PRUEBAS`.
+
+**Cómo se comprobó:**
+- 7 tests de integración nuevos (`test/interfaz.e2e-spec.ts`): la página y sus archivos se sirven,
+  no se puede pedir otro archivo de la carpeta, el panel está apagado por defecto (`404`), y con el
+  panel encendido se recorre un viaje con sus tokens y la cancelación con versión vieja da `412`.
+- Prueba en el navegador con el servicio en memoria: viaje completo, cancelación rechazada,
+  cancelación del conductor con redespacho, cancelación del cliente con cargo y sin conexión.
+- `npm run typecheck`, `npm test` y `npm run contratos:validar` en verde.
+
+**Pendiente:** probar el panel en modo `keycloak` contra el Keycloak compartido, y reemplazar el
+nombre y el vehículo de ejemplo por los datos de M3 cuando esté integrado.
 
 ## Próximos pasos
 

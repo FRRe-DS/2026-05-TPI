@@ -75,6 +75,8 @@ services:
       REDIS_URL: redis://redis:6379
       JWT_SECRETO: "${JWT_SECRETO:?Falta JWT_SECRETO - copiá .env.example a .env}"
       AUTENTICACION: ${AUTENTICACION:-secreto}
+      # Panel de pruebas de la interfaz del cliente (/cliente). Sólo para desarrollo.
+      INTERFAZ_PRUEBAS: ${INTERFAZ_PRUEBAS:-false}
       JWT_EMISOR: ${JWT_EMISOR:-}
       # Desde el contenedor, Keycloak en la máquina está en host.docker.internal (no en localhost).
       JWKS_URL: ${JWKS_URL:-}

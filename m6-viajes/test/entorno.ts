@@ -10,6 +10,8 @@ process.env.AUTENTICACION = 'secreto';
 process.env.JWT_EMISOR = '';
 process.env.JWT_AUDIENCIA = '';
 process.env.VALIDADOR_QR = 'simulado';
+// El panel de pruebas de /cliente queda apagado salvo en los tests que lo encienden a propósito.
+process.env.INTERFAZ_PRUEBAS = 'false';
 process.env.ESPERA_MINIMA_ARRIBO_MINUTOS = '5';
 process.env.PERSISTENCIA = CON_POSTGRES ? 'postgres' : 'memoria';
 // Los tests de la API usan el publicador de log y disparan el relevador a mano (sin temporizador).

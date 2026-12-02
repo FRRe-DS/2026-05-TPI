@@ -80,6 +80,10 @@ export function validarConfiguracion(env: Record<string, unknown>): Record<strin
     errores.push('REDIS_URL es obligatoria cuando IDEMPOTENCIA=redis');
   }
 
+  if (env.INTERFAZ_PRUEBAS !== undefined && env.INTERFAZ_PRUEBAS !== 'true' && env.INTERFAZ_PRUEBAS !== 'false') {
+    errores.push('INTERFAZ_PRUEBAS debe ser "true" o "false"');
+  }
+
   if (env.LOG_FORMATO !== undefined && env.LOG_FORMATO !== 'json' && env.LOG_FORMATO !== 'texto') {
     errores.push('LOG_FORMATO debe ser "json" o "texto"');
   }
