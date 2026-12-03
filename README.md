@@ -64,6 +64,7 @@ no se tiene Node instalado. El servicio queda disponible en http://localhost:300
 | `npm run typecheck` | Chequeo de tipos |
 | `npm run contratos:validar` | Valida el OpenAPI y el AsyncAPI |
 | `npm run infra:levantar` / `infra:detener` | Levanta o detiene PostgreSQL, RabbitMQ y Redis |
+| `npm run keycloak:levantar` / `keycloak:detener` | Levanta o detiene el Keycloak compartido de M1 (contenedor `m1-keycloak`, puerto 8080) y espera a que el realm responda |
 | `npm run docker:levantar` / `docker:detener` | Levanta o detiene todo (infraestructura y servicio) en contenedores |
 | `npm run docker:logs` | Muestra los logs del servicio en contenedor |
 | `npm run db:consola` | Abre `psql` dentro de la base, por ejemplo para `SELECT * FROM viajes;` |
@@ -136,12 +137,23 @@ Keycloak compartido con los usuarios `cliente1`, `conductor1`, `operador1` y `gr
 enciende en un entorno publicado. Con el panel apagado, la página igual puede seguir un viaje
 existente con su id y un token de cliente.
 
-**Abrirla desde VS Code:** en *Ejecutar y depurar* (Ctrl+Shift+D) elegir
-**"M6: servicio e interfaz del cliente (con Docker)"** o **"(sin Docker, datos en memoria)"** y
-apretar F5. VS Code levanta el servicio con `npm run start:dev` y, cuando aparece el mensaje
-`Interfaz del cliente lista en http://localhost:3000/cliente`, abre esa dirección en el navegador. En
-Codespaces la abre por el puerto reenviado. También se puede abrir a mano después de
-`npm run start:dev`.
+**Abrirla desde VS Code:** en *Ejecutar y depurar* (Ctrl+Shift+D) elegir una de estas opciones y
+apretar F5:
+
+| Opción | Qué levanta | Tokens |
+|---|---|---|
+| **"M6: servicio e interfaz del cliente (con Docker y Keycloak)"** | PostgreSQL, RabbitMQ, Redis y el Keycloak de M1 en Docker, y el servicio | Reales, de Keycloak (`cliente1`, `conductor1`, `operador1`, `grupo-04`) |
+| "(con Docker)" | PostgreSQL, RabbitMQ y Redis en Docker, y el servicio | De desarrollo (modo `secreto`) |
+| "(sin Docker, datos en memoria)" | Sólo el servicio | De desarrollo (modo `secreto`) |
+
+Las dos primeras necesitan Docker Desktop abierto, `m6-viajes/.env` (copia de `.env.example`) y
+`npm ci` hecho. Antes de arrancar el servicio, VS Code ejecuta `npm run infra:levantar` y, en la
+primera opción, también `npm run keycloak:levantar`. La opción fija `AUTENTICACION`, `JWT_EMISOR` e
+`INTERFAZ_PRUEBAS` sin tocar el `.env`. Cuando aparece el mensaje
+`Interfaz del cliente lista en http://localhost:3000/cliente`, VS Code abre esa dirección en el
+navegador. En Codespaces la abre por el puerto reenviado. También se puede abrir a mano después de
+`npm run start:dev`. Shift+F5 detiene el servicio; los contenedores siguen corriendo hasta
+`npm run infra:detener` y `npm run keycloak:detener`.
 
 Recorrido sugerido para la demo: "Crear viaje nuevo", "Llegué al origen" (aparece el QR),
 "Escanear código e iniciar" y "Finalizar viaje". Para ver la cancelación rechazada: con el conductor

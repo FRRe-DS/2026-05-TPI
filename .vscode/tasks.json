@@ -7,6 +7,19 @@
       "command": "npm run infra:levantar",
       "options": { "cwd": "${workspaceFolder}/m6-viajes" },
       "problemMatcher": []
+    },
+    {
+      "label": "M6: levantar Keycloak de M1",
+      "type": "shell",
+      "command": "npm run keycloak:levantar",
+      "options": { "cwd": "${workspaceFolder}/m6-viajes" },
+      "problemMatcher": []
+    },
+    {
+      "label": "M6: levantar PostgreSQL, RabbitMQ, Redis y Keycloak",
+      "dependsOn": ["M6: levantar PostgreSQL, RabbitMQ y Redis", "M6: levantar Keycloak de M1"],
+      "dependsOrder": "sequence",
+      "problemMatcher": []
     }
   ]
 }

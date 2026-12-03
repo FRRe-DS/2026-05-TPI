@@ -33,6 +33,12 @@ Tiene que terminar con los tres contenedores en `Healthy`.
 ### 3. Levantar el Keycloak compartido (M1)
 
 ```powershell
+npm run keycloak:levantar
+```
+
+El script crea o arranca el contenedor `m1-keycloak` y espera a que el realm responda. Equivale a:
+
+```powershell
 docker run -d --name m1-keycloak -p 8080:8080 -e KEYCLOAK_ADMIN=admin -e KEYCLOAK_ADMIN_PASSWORD=admin ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:latest
 ```
 

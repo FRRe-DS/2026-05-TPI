@@ -1264,8 +1264,40 @@ página se pudieran hacer las pruebas.
   cancelación del conductor con redespacho, cancelación del cliente con cargo y sin conexión.
 - `npm run typecheck`, `npm test` y `npm run contratos:validar` en verde.
 
-**Pendiente:** probar el panel en modo `keycloak` contra el Keycloak compartido, y reemplazar el
-nombre y el vehículo de ejemplo por los datos de M3 cuando esté integrado.
+**Pendiente:** ~~probar el panel en modo `keycloak` contra el Keycloak compartido~~ (hecho en el
+paso 29), y reemplazar el nombre y el vehículo de ejemplo por los datos de M3 cuando esté integrado.
+
+## Paso 29 – Interfaz del cliente con Keycloak desde VS Code
+
+**Por qué:** para la defensa la interfaz tiene que mostrarse con el entorno completo: tokens reales
+del Keycloak de M1, PostgreSQL, RabbitMQ y Redis. Hasta el paso 28 sólo se había probado con tokens
+de desarrollo y datos en memoria, y para usar Keycloak había que levantarlo a mano y editar el `.env`.
+
+**Qué se hizo:**
+- **`npm run keycloak:levantar`** (`scripts/keycloak-levantar.js`): crea el contenedor
+  `m1-keycloak` con la imagen de M1 (el mismo nombre y puerto que `docs/guia-demo.md`), o lo arranca si
+  ya existe, y espera hasta que responde el realm `ds-2026-realm`. Si Docker no está abierto, lo dice.
+  `npm run keycloak:detener` lo detiene. Funciona igual en PowerShell, Codespaces y Linux.
+- **Nueva opción de VS Code "M6: servicio e interfaz del cliente (con Docker y Keycloak)":** antes de
+  arrancar ejecuta la tarea que levanta PostgreSQL, RabbitMQ, Redis y Keycloak, y arranca el servicio
+  con `AUTENTICACION=keycloak`, `JWT_EMISOR=http://localhost:8080/realms/ds-2026-realm` e
+  `INTERFAZ_PRUEBAS=true`, sin modificar el `.env`.
+- README (tabla de comandos y de opciones de VS Code) y `docs/guia-demo.md` (paso 3) actualizados.
+
+**Cómo se comprobó** (Keycloak 23.0.6 con el realm del repositorio de M1, la misma base que la
+imagen de M1, y los mismos comandos que ejecuta la opción de VS Code):
+- `keycloak:levantar` en sus tres casos: contenedor nuevo (listo en unos 25 segundos), ya corriendo
+  y detenido. Con Docker apagado termina con el mensaje de error.
+- Desde la interfaz, con tokens de Keycloak (`grupo-04` como M5, `cliente1`, `conductor1`,
+  `operador1`): viaje completo hasta `COMPLETED`; cancelación rechazada con `412`; cancelación del
+  cliente con cargo; cancelación del operador con el viaje en curso; cancelación del conductor con
+  búsqueda de otro conductor.
+- Los viajes quedaron en la tabla `viajes` y los cuatro eventos del viaje completo
+  (`TripCreated`, `DriverArrived`, `TripStarted`, `TripCompleted`) figuran publicados en
+  `eventos_salientes`.
+- Con la página abierta más de 5 minutos (los tokens del realm vencen a los 5), las acciones siguen
+  funcionando: la página pide un token nuevo antes de que venza.
+- `npm run typecheck`, `npm test`, `npm run test:infra` y `npm run contratos:validar` en verde.
 
 ## Próximos pasos
 
