@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M6 · Interfaz del cliente</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700;9..144,800&family=Figtree:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="/cliente/estilos.css">
+</head>
+<body>
+<main class="pagina">
+
+  <header class="cabecera">
+    <h1>Cómo ve el cliente su viaje</h1>
+    <p class="intro">
+      El celular de la derecha muestra un viaje real de M6, tal como lo vería el cliente. Consulta
+      <code>GET /api/v1/trips/{id}</code> cada 2 segundos con el token del cliente y se actualiza solo cuando el
+      viaje cambia. Con el panel de la izquierda se crea el viaje y se hacen las acciones del conductor y del
+      operador, igual que lo harían M5 y las otras apps.
+    </p>
+    <ul class="chips" aria-label="Estado del servicio">
+      <li><span class="luz" id="luz-servicio"></span><span>Servicio: <b id="chip-servicio">consultando…</b></span></li>
+      <li><span>Autenticación: <b id="chip-autenticacion">—</b></span></li>
+      <li><span>Validación del QR: <b id="chip-qr">—</b></span></li>
+    </ul>
+  </header>
+
+  <div class="escena">
+    <div class="panel">
+
+      <section class="tarjeta" aria-labelledby="titulo-viaje">
+        <div class="paso"><span>1</span><h2 id="titulo-viaje">El viaje</h2></div>
+        <div id="crear" class="oculto">
+          <p class="ayuda">Crea un viaje como lo haría M5 (<code>POST /api/v1/trips</code> con un token de servicio) y lo empieza a seguir.</p>
+          <div class="fila" style="margin-top: 10px">
+            <label class="etiqueta">Tipo de vehículo
+              <select id="tipo-vehiculo" class="campo"><option value="AUTO">Auto</option><option value="MOTO">Moto</option></select>
+            </label>
+            <button type="button" class="boton negro" id="boton-crear" style="align-self: flex-end">Crear viaje nuevo</button>
+          </div>
+        </div>
+        <div id="panel-apagado" class="aviso-panel oculto">
+          El panel de pruebas está apagado. Para crear viajes y actuar como conductor u operador desde acá, poner
+          <code>INTERFAZ_PRUEBAS=true</code> en el <code>.env</code> y reiniciar el servicio. Igual se puede seguir un viaje
+          existente con su id y un token de cliente.
+        </div>
+        <details id="seguir-existente">
+          <summary style="cursor: pointer; font-weight: 700">Seguir un viaje existente</summary>
+          <div class="fila" style="margin-top: 10px">
+            <input id="campo-viaje" class="campo mono ancho" placeholder="Id del viaje" aria-label="Id del viaje" autocomplete="off">
+            <input id="campo-token" class="campo mono ancho" placeholder="Token del cliente (opcional con el panel encendido)" aria-label="Token del cliente" autocomplete="off">
+            <button type="button" class="boton" id="boton-seguir">Seguir</button>
+          </div>
+        </details>
+        <dl class="datos" id="datos-viaje"></dl>
+      </section>
+
+      <section class="tarjeta solo-pruebas oculto" aria-labelledby="titulo-conductor">
+        <div class="paso"><span>2</span><h2 id="titulo-conductor">Acciones del conductor</h2></div>
+        <p class="ayuda">Usan el token del conductor asignado. Los botones no se bloquean según el estado: si una acción no
+          corresponde, M6 la rechaza y se ve en el registro de abajo.</p>
+        <div class="fila">
+          <button type="button" class="boton azul" data-accion="arrived">Llegué al origen</button>
+        </div>
+        <div class="fila">
+          <input id="campo-codigo" class="campo mono ancho" aria-label="Código QR escaneado" placeholder="Código del QR">
+          <button type="button" class="boton azul" data-accion="start">Escanear código e iniciar</button>
+        </div>
+        <div class="fila">
+          <input id="campo-km" class="campo corto" type="number" min="0.1" step="0.1" inputmode="decimal" placeholder="km (opcional)" aria-label="Kilómetros recorridos (opcional)">
+          <button type="button" class="boton azul" data-accion="complete">Finalizar viaje</button>
+          <span class="ayuda">Opcional: los manda la app del conductor con lo que midió el GPS. Si se deja vacío, M6 estima la distancia.</span>
+        </div>
+        <div class="fila">
+          <select id="motivo-conductor" class="campo ancho" aria-label="Motivo de cancelación del conductor">
+            <option value="VEHICLE_PROBLEM">Problema con el vehículo (se busca otro conductor)</option>
+            <option value="ORIGIN_UNREACHABLE">No puede llegar al origen (se busca otro conductor)</option>
+            <option value="CLIENT_NO_SHOW">El cliente no se presentó (con cargo, después de la espera)</option>
+            <option value="OTHER">Otro motivo</option>
+          </select>
+          <button type="button" class="boton" data-accion="cancelar-conductor">Cancelar como conductor</button>
+        </div>
+      </section>
+
+      <section class="tarjeta solo-pruebas oculto" aria-labelledby="titulo-operador">
+        <div class="paso"><span>3</span><h2 id="titulo-operador">Acciones del operador</h2></div>
+        <p class="ayuda">El operador es el único que puede cancelar un viaje en curso.</p>
+        <div class="fila">
+          <select id="motivo-operador" class="campo ancho" aria-label="Motivo de cancelación del operador">
+            <option value="SECURITY_INCIDENT">Incidente de seguridad (choque)</option>
+            <option value="ADMINISTRATIVE_BLOCK">Bloqueo administrativo</option>
+            <option value="OTHER">Otro motivo</option>
+          </select>
+          <button type="button" class="boton" data-accion="cancelar-operador">Cancelar como operador</button>
+        </div>
+      </section>
+
+      <section class="tarjeta" aria-labelledby="titulo-fallas">
+        <div class="paso"><span>4</span><h2 id="titulo-fallas">Probar fallas</h2></div>
+        <label class="casilla"><input type="checkbox" id="simular-sin-conexion">Simular que el celular se queda sin conexión</label>
+        <p class="ayuda"><b>Cancelación rechazada:</b> en el celular tocá "Cancelar viaje" y elegí un motivo; antes de confirmar,
+          tocá "Escanear código e iniciar" en el panel del conductor. Al confirmar, M6 responde <code>412</code> porque el viaje
+          cambió de versión, y la pantalla lo explica y se actualiza.</p>
+      </section>
+
+      <section class="tarjeta" aria-labelledby="titulo-registro">
+        <div class="paso"><h2 id="titulo-registro">Pedidos a la API</h2></div>
+        <p class="ayuda">Cada acción con su respuesta real. Las consultas periódicas del celular no se listan.</p>
+        <ul class="registro" id="registro"><li class="vacio">Todavía no se hizo ningún pedido.</li></ul>
+      </section>
+    </div>
+
+    <div class="marco" id="celular" aria-live="polite"></div>
+  </div>
+</main>
+<script src="/cliente/app.js"></script>
+</body>
+</html>

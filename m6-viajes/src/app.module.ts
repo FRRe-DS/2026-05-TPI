@@ -13,6 +13,7 @@ import { ProblemasFilter } from './comun/problemas.filter';
 import { ContextoPedidoInterceptor } from './comun/registro/contexto-pedido.interceptor';
 import { crearValidacionPipe } from './comun/validacion.pipe';
 import { validarConfiguracion } from './configuracion';
+import { InterfazModule } from './interfaz/interfaz.module';
 import { RaizController, SaludController } from './salud/salud.controller';
 import { SaludService } from './salud/salud.service';
 import { ViajesModule } from './viajes/viajes.module';
@@ -30,6 +31,7 @@ import { ViajesModule } from './viajes/viajes.module';
     IdempotenciaModule,
     LimiteModule,
     ViajesModule,
+    InterfazModule,
   ],
   controllers: [RaizController, SaludController],
   providers: [

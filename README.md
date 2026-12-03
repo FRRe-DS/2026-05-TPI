@@ -19,6 +19,8 @@ finalización, la cancelación y la auditoría.
 | [`docs/catalogo-eventos.md`](docs/catalogo-eventos.md) | Versión legible del catálogo de eventos y convenciones propuestas al consorcio. |
 | [`docs/decisiones/`](docs/decisiones) | Registros de decisiones de arquitectura (ADR). |
 | [`m6-viajes/`](m6-viajes) | Servicio en TypeScript y NestJS. |
+| [`m6-viajes/interfaz-cliente/`](m6-viajes/interfaz-cliente) | Interfaz del cliente: el viaje real visto desde el celular del cliente, con un panel de pruebas. La sirve el propio servicio en `/cliente`. |
+| [`.vscode/`](.vscode) | Configuraciones de VS Code para levantar el servicio y abrir la interfaz del cliente con F5. |
 | [`demo/integracion-m8/`](demo/integracion-m8) | Laboratorio y demo: M6 con los M8 de los grupos 7 y 10, inicio de viaje con QR real. |
 | [`.github/workflows/m6-viajes.yml`](.github/workflows/m6-viajes.yml) | CI: tipos, tests, contratos e imagen Docker en cada push. |
 
@@ -62,6 +64,7 @@ no se tiene Node instalado. El servicio queda disponible en http://localhost:300
 | `npm run typecheck` | Chequeo de tipos |
 | `npm run contratos:validar` | Valida el OpenAPI y el AsyncAPI |
 | `npm run infra:levantar` / `infra:detener` | Levanta o detiene PostgreSQL, RabbitMQ y Redis |
+| `npm run keycloak:levantar` / `keycloak:detener` | Levanta o detiene el Keycloak compartido de M1 (contenedor `m1-keycloak`, puerto 8080) y espera a que el realm responda |
 | `npm run docker:levantar` / `docker:detener` | Levanta o detiene todo (infraestructura y servicio) en contenedores |
 | `npm run docker:logs` | Muestra los logs del servicio en contenedor |
 | `npm run db:consola` | Abre `psql` dentro de la base, por ejemplo para `SELECT * FROM viajes;` |
@@ -117,6 +120,59 @@ Codespaces, desde la pestaña *Puertos*). El usuario y la clave son `m6` / `m6`.
    RabbitMQ, como se explica en la sección anterior. Con `PUBLICADOR_EVENTOS=log` aparecen en la
    terminal del servicio, con la etiqueta `[Eventos]`.
 
+### Interfaz del cliente
+
+El servicio sirve en **`/cliente`** (http://localhost:3000/cliente) una página que muestra un viaje
+real tal como lo vería el cliente en su celular: estado, etapas, código QR para iniciar, cargo de
+cancelación, resumen al finalizar e historial. La página consulta `GET /api/v1/trips/{id}` cada 2
+segundos con el token del cliente y, cuando la versión cambia, trae `/history` y muestra el aviso del
+cambio. El botón "Cancelar viaje" del celular llama a `POST /trips/{id}/cancel` con `If-Match` e
+`Idempotency-Key`, igual que lo haría la app real.
+
+Al lado tiene un **panel de pruebas** para crear el viaje (como M5), hacer las acciones del
+conductor y del operador, simular que el celular pierde la conexión y ver cada pedido con su
+respuesta real. El panel pide los tokens a `POST /cliente/tokens`, que sólo existe con
+`INTERFAZ_PRUEBAS=true` (en modo `secreto` firma tokens de prueba; en modo `keycloak` los pide al
+Keycloak compartido con los usuarios `cliente1`, `conductor1`, `operador1` y `grupo-04`). Nunca se
+enciende en un entorno publicado. Con el panel apagado, la página igual puede seguir un viaje
+existente con su id y un token de cliente.
+
+**Abrirla desde VS Code:** en *Ejecutar y depurar* (Ctrl+Shift+D) elegir una de estas opciones y
+apretar F5:
+
+| Opción | Qué levanta | Tokens |
+|---|---|---|
+| **"M6: servicio e interfaz del cliente (con Docker y Keycloak)"** | PostgreSQL, RabbitMQ, Redis y el Keycloak de M1 en Docker, y el servicio | Reales, de Keycloak (`cliente1`, `conductor1`, `operador1`, `grupo-04`) |
+| "(con Docker)" | PostgreSQL, RabbitMQ y Redis en Docker, y el servicio | De desarrollo (modo `secreto`) |
+| "(sin Docker, datos en memoria)" | Sólo el servicio | De desarrollo (modo `secreto`) |
+
+Las dos primeras necesitan Docker Desktop abierto, `m6-viajes/.env` (copia de `.env.example`) y
+`npm ci` hecho. Antes de arrancar el servicio, VS Code ejecuta `npm run infra:levantar` y, en la
+primera opción, también `npm run keycloak:levantar`. La opción fija `AUTENTICACION`, `JWT_EMISOR` e
+`INTERFAZ_PRUEBAS` sin tocar el `.env`. Cuando aparece el mensaje
+`Interfaz del cliente lista en http://localhost:3000/cliente`, VS Code abre esa dirección en el
+navegador. En Codespaces la abre por el puerto reenviado. También se puede abrir a mano después de
+`npm run start:dev`. Shift+F5 detiene el servicio; los contenedores siguen corriendo hasta
+`npm run infra:detener` y `npm run keycloak:detener`.
+
+Recorrido sugerido para la demo: "Crear viaje nuevo", "Llegué al origen" (aparece el QR),
+"Escanear código e iniciar" y "Finalizar viaje". Para ver la cancelación rechazada: con el conductor
+en el origen, tocar "Cancelar viaje" en el celular, elegir un motivo, tocar "Escanear código e
+iniciar" en el panel y recién ahí confirmar en el celular: M6 responde `412` y la pantalla lo
+explica. El motivo "El cliente no se presentó" exige esperar `ESPERA_MINIMA_ARRIBO_MINUTOS`
+(5 por defecto) desde el arribo; antes de eso M6 responde `422`.
+
+**Con M8 real** (`VALIDADOR_QR=m8`), cuando el conductor llega el celular le pide el QR a M8 con el
+token del cliente y muestra la imagen que genera M8. Lo pide a `POST /cliente/qr/{viajeId}`, que existe
+sólo en ese modo: M6 reenvía el pedido al primer M8 de `M8_PROVEEDORES`
+(`POST /api/v1/viajes/{viajeId}/qr`) con el mismo token, sin credenciales propias, y devuelve la
+respuesta de M8 tal cual. El panel del conductor recibe ese código, así "Escanear código e iniciar"
+lo valida contra M8. Con el QR simulado, el celular muestra un dibujo ilustrativo y el código es
+`QR-<id del viaje>`.
+
+El nombre del conductor, el vehículo y la calificación son datos de ejemplo hasta integrar M3 y M2;
+el resto sale de M6 (y el QR, de M8).
+
 ### Estructura
 
 ```
@@ -126,6 +182,7 @@ m6-viajes/
 │   ├── configuracion.ts               # validación de variables de entorno
 │   ├── salud/                         # GET /health, /health/details y redirección de / a /docs
 │   ├── telemetria/                    # OpenTelemetry: arranque, métricas m6_* y spans
+│   ├── interfaz/                      # sirve la interfaz del cliente en /cliente y los tokens del panel de pruebas
 │   ├── comun/                         # lo transversal a toda la API
 │   │   ├── autenticacion.guard.ts     # verifica el JWT y obtiene id y rol
 │   │   ├── correlacion.middleware.ts  # X-Correlation-Id
@@ -144,6 +201,7 @@ m6-viajes/
 │       │   └── publicador-eventos.rabbitmq.ts  # publicación en RabbitMQ
 │       ├── http/                      # controlador, DTOs y formato de respuestas
 │       └── viajes.module.ts           # elige qué implementación usa cada puerto
+├── interfaz-cliente/                  # página del cliente: index.html, estilos.css y app.js (sin bibliotecas)
 ├── migraciones/                       # esquema de la base, en archivos SQL numerados
 ├── Dockerfile                         # imagen OCI del servicio (se construye desde la raíz)
 ├── docker-compose.yml                 # PostgreSQL + RabbitMQ + Redis + servicio para desarrollo
@@ -255,6 +313,7 @@ Las claves están en el archivo del realm del repo de M1; no se copian acá. El 
 | Variable | Descripción | Por defecto |
 |---|---|---|
 | `PUERTO` | Puerto HTTP | `3000` |
+| `INTERFAZ_PRUEBAS` | `true` enciende el panel de pruebas de `/cliente` (entrega tokens de cualquier rol: sólo desarrollo) | `false` |
 | `LOG_FORMATO` | `json` (estructurado) o `texto` | `json` |
 | `PERSISTENCIA` | `postgres` o `memoria` | `memoria` |
 | `BASE_DATOS_URL` | Conexión a PostgreSQL, si `PERSISTENCIA=postgres` | — |
@@ -301,4 +360,5 @@ Las claves están en el archivo del realm del repo de M1; no se copian acá. El 
 - [x] Seguridad web: headers, límite de pedidos, tokens con vencimiento, cuerpos acotados y auditoría de dependencias
 - [x] Validación del QR con los dos M8 (Grupos 7 y 10)
 - [x] Cobro en M7: tarifa final, pago y cargo de cancelación (falta que el Grupo 6 confirme las decisiones y tenga las rutas de pagos)
+- [x] Interfaz del cliente en `/cliente`, conectada a la API real, con panel de pruebas y apertura desde VS Code
 - [x] Telemetría con OpenTelemetry: trazas, métricas `m6_*` y logs (falta probarla contra el dashboard de opsboard)

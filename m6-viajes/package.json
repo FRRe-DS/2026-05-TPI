@@ -21,7 +21,9 @@
     "docker:detener": "docker compose down",
     "docker:logs": "docker compose logs -f m6-viajes",
     "infra:levantar": "docker compose up -d --wait postgres rabbitmq redis",
-    "infra:detener": "docker compose stop postgres rabbitmq redis"
+    "infra:detener": "docker compose stop postgres rabbitmq redis",
+    "keycloak:levantar": "node scripts/keycloak-levantar.js",
+    "keycloak:detener": "docker stop m1-keycloak"
   },
   "author": "",
   "license": "UNLICENSED",

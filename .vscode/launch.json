@@ -1,0 +1,60 @@
+{
+  // Ejecutar y depurar (Ctrl+Shift+D) > elegir una opción > F5.
+  // Cuando el servicio termina de arrancar, VS Code abre la interfaz del cliente en el navegador.
+  // "con Docker y Keycloak": base, RabbitMQ, Redis y Keycloak de M1 en Docker, tokens reales (la demo).
+  // "con Docker": lo mismo pero con tokens de desarrollo (modo secreto), sin Keycloak.
+  // "sin Docker": todo en memoria, para probar la interfaz sin instalar nada más.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "M6: servicio e interfaz del cliente (con Docker y Keycloak)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/m6-viajes",
+      "command": "npm run start:dev",
+      "preLaunchTask": "M6: levantar PostgreSQL, RabbitMQ, Redis y Keycloak",
+      "env": {
+        "INTERFAZ_PRUEBAS": "true",
+        "AUTENTICACION": "keycloak",
+        "JWT_EMISOR": "http://localhost:8080/realms/ds-2026-realm"
+      },
+      "serverReadyAction": {
+        "pattern": "Interfaz del cliente lista en (http://localhost:[0-9]+/cliente)",
+        "uriFormat": "%s",
+        "action": "openExternally"
+      }
+    },
+    {
+      "name": "M6: servicio e interfaz del cliente (con Docker)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/m6-viajes",
+      "command": "npm run start:dev",
+      "preLaunchTask": "M6: levantar PostgreSQL, RabbitMQ y Redis",
+      "env": { "INTERFAZ_PRUEBAS": "true" },
+      "serverReadyAction": {
+        "pattern": "Interfaz del cliente lista en (http://localhost:[0-9]+/cliente)",
+        "uriFormat": "%s",
+        "action": "openExternally"
+      }
+    },
+    {
+      "name": "M6: servicio e interfaz del cliente (sin Docker, datos en memoria)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/m6-viajes",
+      "command": "npm run start:dev",
+      "env": {
+        "INTERFAZ_PRUEBAS": "true",
+        "PERSISTENCIA": "memoria",
+        "PUBLICADOR_EVENTOS": "log",
+        "IDEMPOTENCIA": "memoria"
+      },
+      "serverReadyAction": {
+        "pattern": "Interfaz del cliente lista en (http://localhost:[0-9]+/cliente)",
+        "uriFormat": "%s",
+        "action": "openExternally"
+      }
+    }
+  ]
+}

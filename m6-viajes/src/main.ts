@@ -1,5 +1,6 @@
 // Tiene que ir primero: OpenTelemetry debe cargarse antes que http, pg, etc. para poder instrumentarlos.
 import './telemetria/instrumentacion';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
@@ -23,7 +24,10 @@ async function bootstrap(): Promise<void> {
   // Al recibir SIGTERM (docker stop) o SIGINT (Ctrl + C) cierra el servidor y las conexiones a la base.
   app.enableShutdownHooks();
   // El puerto se configura por variable de entorno (RNF-06).
-  await app.listen(Number(process.env.PUERTO ?? 3000));
+  const puerto = Number(process.env.PUERTO ?? 3000);
+  await app.listen(puerto);
+  // VS Code abre esta dirección en el navegador cuando aparece este mensaje (.vscode/launch.json).
+  new Logger('Interfaz').log(`Interfaz del cliente lista en http://localhost:${puerto}/cliente`);
 }
 
 void bootstrap();
