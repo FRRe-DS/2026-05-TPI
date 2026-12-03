@@ -83,6 +83,7 @@
     oscuro: leerPreferencia('m6-oscuro') === 'si',
     aviso: false,
     pasosAntes: null,
+    qrM8: null, // { viajeId, token, imagen } o { viajeId, error, reintentarEn } con VALIDADOR_QR=m8
   };
 
   const $ = (id) => document.getElementById(id);
@@ -119,17 +120,17 @@
   }
 
   /** Pedido a la API de M6. Devuelve { ok, status, datos, red } y, si corresponde, lo anota en el registro. */
-  async function pedir(metodo, ruta, rol, { cuerpo, ifMatch, registrar = true } = {}) {
+  async function pedir(metodo, ruta, rol, { cuerpo, ifMatch, registrar = true, base = API } = {}) {
     let respuesta;
     try {
       const headers = { Authorization: `Bearer ${await token(rol)}`, 'X-Correlation-Id': nuevoId() };
       if (cuerpo !== undefined) headers['Content-Type'] = 'application/json';
       if (metodo === 'POST') headers['Idempotency-Key'] = nuevoId();
       if (ifMatch !== undefined) headers['If-Match'] = `"${ifMatch}"`;
-      respuesta = await fetch(API + ruta, { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+      respuesta = await fetch(base + ruta, { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
     } catch (error) {
       const resultado = { ok: false, status: 0, datos: { detail: error.message }, red: true };
-      if (registrar) anotar(metodo, ruta, rol, resultado);
+      if (registrar) anotar(metodo, base + ruta, rol, resultado);
       return resultado;
     }
     const datos = await respuesta.json().catch(() => ({}));
@@ -137,11 +138,11 @@
     if (respuesta.status === 401 && estado.tokens[rol] && !estado.tokens[rol].reintentado) {
       estado.tokens[rol].venceEn = 0;
       estado.tokens[rol].reintentado = true;
-      return pedir(metodo, ruta, rol, { cuerpo, ifMatch, registrar });
+      return pedir(metodo, ruta, rol, { cuerpo, ifMatch, registrar, base });
     }
     if (estado.tokens[rol]) estado.tokens[rol].reintentado = false;
     const resultado = { ok: respuesta.ok, status: respuesta.status, datos };
-    if (registrar) anotar(metodo, ruta, rol, resultado);
+    if (registrar) anotar(metodo, base + ruta, rol, resultado);
     return resultado;
   }
 
@@ -151,9 +152,9 @@
     const detalle = red
       ? `Sin respuesta: ${datos.detail}`
       : ok
-        ? (datos.state ? `Estado: ${datos.state} · versión ${datos.version}` : '')
+        ? (datos.state ? `Estado: ${datos.state} · versión ${datos.version}` : datos.token ? 'QR generado por M8' : '')
         : `${datos.code ?? ''} ${datos.detail ?? ''}`.trim();
-    anotaciones.unshift({ texto: `${metodo} ${API}${ruta}`, quien: NOMBRE_ROL[rol] ?? rol, status: red ? '—' : status, ok, red, detalle, hora: new Date() });
+    anotaciones.unshift({ texto: `${metodo} ${ruta}`, quien: NOMBRE_ROL[rol] ?? rol, status: red ? '—' : status, ok, red, detalle, hora: new Date() });
     anotaciones.length = Math.min(anotaciones.length, 30);
     $('registro').innerHTML = anotaciones.map((a) => `
       <li>
@@ -210,7 +211,36 @@
     } else if (volvio) {
       dibujar();
     }
+    pedirQrM8(estado.viaje);
     programar(INTERVALO_MS);
+  }
+
+  /**
+   * Con VALIDADOR_QR=m8 el QR lo genera M8. Cuando el conductor llega, el celular se lo pide con el
+   * token del cliente (a través de M6, que sólo reenvía el pedido) y muestra la imagen real. El panel
+   * del conductor recibe el mismo código, como si lo hubiera escaneado.
+   */
+  async function pedirQrM8(viaje) {
+    if (estado.config?.validadorQr !== 'm8' || !viaje || viaje.state !== 'DRIVER_ARRIVED') return;
+    const actual = estado.qrM8;
+    if (actual?.viajeId === viaje.id && (actual.token || actual.cargando || Date.now() < actual.reintentarEn)) return;
+    estado.qrM8 = { viajeId: viaje.id, cargando: true };
+    const r = await pedir('POST', `/qr/${viaje.id}`, 'CLIENT', { cuerpo: { clienteId: viaje.clientId }, base: '/cliente' });
+    if (estado.qrM8?.viajeId !== viaje.id) return;
+    estado.qrM8 = r.ok && r.datos.token
+      ? { viajeId: viaje.id, token: r.datos.token, imagen: r.datos.imagenPng }
+      : { viajeId: viaje.id, error: r.datos.detail || r.datos.message || `M8 respondió ${r.status}`, reintentarEn: Date.now() + 10000 };
+    if (estado.qrM8.token && estado.viajeId === viaje.id) $('campo-codigo').value = estado.qrM8.token;
+    dibujar();
+  }
+
+  function codigoQr() {
+    if (estado.config?.validadorQr !== 'm8') return qrIlustrativo(estado.viaje.id);
+    const qr = estado.qrM8?.viajeId === estado.viaje.id ? estado.qrM8 : null;
+    if (qr?.imagen) return `<img src="data:image/png;base64,${escapar(qr.imagen)}" alt="Código QR para iniciar el viaje">`;
+    if (qr?.token) return `<span class="mono">${escapar(qr.token)}</span>`;
+    if (qr?.error) return `<span class="suave">M8 no entregó el código: ${escapar(qr.error)}</span>`;
+    return '<span class="suave">Pidiendo el código a M8…</span>';
   }
 
   /** Guarda el viaje nuevo, trae el historial y dibuja el cambio con su aviso. */
@@ -362,7 +392,7 @@
     };
   }
 
-  // Dibujo ilustrativo de un QR, distinto para cada viaje. El código real lo genera M8.
+  // Dibujo ilustrativo de un QR, distinto para cada viaje, para el modo simulado. Con VALIDADOR_QR=m8 se muestra el de M8.
   function qrIlustrativo(semillaTexto) {
     const n = 25;
     let semilla = [...semillaTexto].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 2147483647, 7);
@@ -456,7 +486,7 @@
       <div style="display: flex; flex-direction: column; gap: 10px">
         <span class="rotulo">Código para empezar</span>
         <div class="bloque qr">
-          <div class="codigo">${qrIlustrativo(estado.viaje.id)}</div>
+          <div class="codigo">${codigoQr()}</div>
           <div class="explica">
             <b>Mostrale este código a ${CONDUCTOR_EJEMPLO.corto}</b>
             <span class="suave">Lo escanea para empezar el viaje. Sirve una sola vez y funciona aunque no tengas señal.</span>

@@ -162,8 +162,16 @@ iniciar" en el panel y recién ahí confirmar en el celular: M6 responde `412` y
 explica. El motivo "El cliente no se presentó" exige esperar `ESPERA_MINIMA_ARRIBO_MINUTOS`
 (5 por defecto) desde el arribo; antes de eso M6 responde `422`.
 
+**Con M8 real** (`VALIDADOR_QR=m8`), cuando el conductor llega el celular le pide el QR a M8 con el
+token del cliente y muestra la imagen que genera M8. Lo pide a `POST /cliente/qr/{viajeId}`, que existe
+sólo en ese modo: M6 reenvía el pedido al primer M8 de `M8_PROVEEDORES`
+(`POST /api/v1/viajes/{viajeId}/qr`) con el mismo token, sin credenciales propias, y devuelve la
+respuesta de M8 tal cual. El panel del conductor recibe ese código, así "Escanear código e iniciar"
+lo valida contra M8. Con el QR simulado, el celular muestra un dibujo ilustrativo y el código es
+`QR-<id del viaje>`.
+
 El nombre del conductor, el vehículo y la calificación son datos de ejemplo hasta integrar M3 y M2;
-el resto sale de M6.
+el resto sale de M6 (y el QR, de M8).
 
 ### Estructura
 

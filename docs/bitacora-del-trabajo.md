@@ -1299,6 +1299,31 @@ imagen de M1, y los mismos comandos que ejecuta la opción de VS Code):
   funcionando: la página pide un token nuevo antes de que venza.
 - `npm run typecheck`, `npm test`, `npm run test:infra` y `npm run contratos:validar` en verde.
 
+## Paso 30 – La interfaz del cliente muestra el QR real de M8
+
+**Por qué:** al probar la interfaz junto con el laboratorio de M7 (Grupo 6) y M8 (Grupo 10), el
+viaje no podía empezar: con `VALIDADOR_QR=m8` el código lo genera M8, y la página mostraba un QR
+ilustrativo y mandaba `QR-<id>`, que M8 rechaza con `422`.
+
+**Qué se hizo:**
+- `POST /cliente/qr/{viajeId}` (`src/interfaz/qr-m8.ts`), sólo con `VALIDADOR_QR=m8`: reenvía el
+  pedido del cliente al primer M8 de `M8_PROVEEDORES` (`POST /api/v1/viajes/{viajeId}/qr`, ruta del
+  contrato coordinado) con el token del propio cliente y devuelve la respuesta de M8 tal cual. M6 no
+  agrega credenciales: M8 controla que el viaje sea del cliente. Pasa por M6 porque la página sólo
+  puede llamar a su mismo origen; en la plataforma, la app del cliente llama a M8 directamente.
+- `app.js`: cuando el conductor llega, el celular pide el QR, muestra la imagen de M8 y completa el
+  código del panel del conductor. Si M8 no lo entrega, lo explica y reintenta a los 10 segundos.
+
+**Cómo se comprobó:**
+- 5 tests unitarios (`qr-m8.spec.ts`) y 5 de integración nuevos en `test/interfaz.e2e-spec.ts`
+  (reenvío con el token del cliente, rechazo de M8 tal cual, `503` si M8 no responde, `401` sin
+  token, `400` con datos inválidos y `404` con el QR simulado).
+- Con el laboratorio de `demo/integracion-m7-m8` (M7 y M8 construidos desde sus repos, Keycloak de
+  M1): `node demo.mjs` da "Integración completa". Desde la interfaz, M8 generó el QR, M8 lo validó al
+  iniciar, M7 registró el pago del viaje (tabla `pagos` de M7) y M8 marcó el QR como usado. También
+  la cancelación rechazada con `412` y las cancelaciones del cliente, el conductor y el operador.
+- `npm run typecheck`, `npm test`, `npm run test:infra` y `npm run contratos:validar` en verde.
+
 ## Próximos pasos
 
 1. **Mandar los mensajes** de `docs/acuerdos-con-otros-grupos.md`, empezando por M5, M8 (ya hay uno para cada grupo), la
