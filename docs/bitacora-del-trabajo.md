@@ -1222,6 +1222,34 @@ Corrientes.
 `TripCompleted` para liberar al conductor). Si necesita consultar viajes por REST, hay que agregarlo
 al contrato con el Grupo 12.
 
+## Paso 28 – Laboratorio de integración real con M7 (Grupo 6) y M8 (Grupo 10)
+
+**Por qué:** la consigna pide integrarse con otros módulos, y para el jueves todavía no hay
+infraestructura compartida confirmada. Los repos de M7 (Grupo 6) y M8 (Grupo 10, rama `develop`)
+ya escuchan nuestros eventos en `m6.events`, validan tokens de Keycloak, y M7 ya tiene las rutas de
+pago y cargo de cancelación.
+
+**Qué se hizo** (`demo/integracion-m7-m8/`):
+- `docker-compose.yml`: construye M7 (API y consumidor de eventos) y M8 desde sus repos, cada uno
+  con su base de datos, conectados a **nuestro RabbitMQ** y al **Keycloak de M1** (`m1-keycloak`).
+- `arrancar-m6.mjs`: arranca M6 con `VALIDADOR_QR=m8`, `REGISTRO_TARIFA=m7` y su token de
+  `grupo-05` (paso 26). La clave del cliente se lee del realm público de M1 y no se guarda.
+- `demo.mjs`: recorre un viaje entero y una cancelación con cargo, y verifica cada efecto en los
+  otros módulos (tarifa, pago, cargo, colas de RabbitMQ y emails de M8).
+
+**Resultado (3/12):** *Integración completa: todo dio lo esperado.* M8 generó el QR del viaje y M6
+lo validó contra M8 (un QR inventado dio `422`). Al finalizar, M7 calculó la tarifa final (2361) y
+registró el pago; al cancelar después del arribo, registró el cargo (500). M7 y M8 consumieron
+todos los eventos `trip.*`, y M8 mandó los emails de arribo, inicio, fin y cancelación.
+
+**Lo que surgió:**
+- M8 no consulta los datos de contacto a otros módulos: los aprende de los eventos que los traen
+  (M5 con `VIAJE_ASIGNADO`). Nuestros eventos sólo llevan ids (RNF-19). En el laboratorio, la demo
+  manda ese aviso de M5.
+- El consumidor de M7 rechaza un `TripCompleted` con duración 0 (nuestro contrato admite 0). Sólo
+  pasa con viajes de menos de un segundo en pruebas automáticas, y no afecta al cobro, que M6 hace
+  por REST.
+
 ## Próximos pasos
 
 1. **Mandar los mensajes** de `docs/acuerdos-con-otros-grupos.md`, empezando por M5, M8 (ya hay uno para cada grupo), la

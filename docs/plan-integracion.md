@@ -96,6 +96,12 @@ sube a git.**
 5. El mismo QR otra vez → `409`. Un QR inventado → `422`.
 6. Finalizar → M8 muestra el aviso de fin.
 
+## Laboratorio en una sola compu (ya probado)
+
+`demo/integracion-m7-m8/` levanta M7 (Grupo 6) y M8 (Grupo 10) desde sus repos, conectados a
+nuestro RabbitMQ y al Keycloak de M1, y `node demo.mjs` recorre el viaje completo con QR real de M8
+y cobro real en M7. Es la opción C de arriba, y el plan B si el jueves no hay red compartida.
+
 ## Si el jueves algo falla
 
 - **M8 no está o no responde:** M6 responde `503` al iniciar, sin romper el viaje (RNF-13). Se
