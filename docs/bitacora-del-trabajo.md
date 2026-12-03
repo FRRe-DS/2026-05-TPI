@@ -1313,6 +1313,8 @@ ilustrativo y mandaba `QR-<id>`, que M8 rechaza con `422`.
   puede llamar a su mismo origen; en la plataforma, la app del cliente llama a M8 directamente.
 - `app.js`: cuando el conductor llega, el celular pide el QR, muestra la imagen de M8 y completa el
   código del panel del conductor. Si M8 no lo entrega, lo explica y reintenta a los 10 segundos.
+- Panel del conductor: el campo de kilómetros dice que es opcional y que lo manda la app del
+  conductor (`distanceKm` de `POST /trips/{id}/complete`); si se deja vacío, M6 estima la distancia.
 
 **Cómo se comprobó:**
 - 5 tests unitarios (`qr-m8.spec.ts`) y 5 de integración nuevos en `test/interfaz.e2e-spec.ts`

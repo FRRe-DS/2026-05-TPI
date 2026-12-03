@@ -168,7 +168,7 @@ p { margin: 0 0 12px; }
 .campo { min-height: 44px; padding: 0 12px; border-radius: 12px; border: 2px solid var(--negro); background: #FFFFFF; color: var(--negro); font: inherit; font-size: 15px; }
 .campo.mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 13px; }
 .campo.ancho { flex: 1 1 220px; }
-.campo.corto { width: 110px; }
+.campo.corto { width: 140px; }
 label.etiqueta { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
 .casilla { display: flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; }
 .casilla input { width: 20px; height: 20px; accent-color: var(--negro); }
