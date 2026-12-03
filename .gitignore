@@ -6,3 +6,6 @@ coverage/
 .env.*
 !.env.example
 k6/resultados/
+
+# Imágenes de QR que genera la demo de integración
+demo/**/qr-*.png

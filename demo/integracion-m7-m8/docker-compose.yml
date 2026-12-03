@@ -1,0 +1,138 @@
+# Laboratorio de integración real: M6 (nosotros) + M7 (Grupo 6) + M8 (Grupo 10).
+#
+# Cada módulo corre con su propia base de datos y todos comparten la misma infraestructura,
+# como en la plataforma real:
+#   - RabbitMQ: el de M6 (npm run infra:levantar), exchange m6.events.
+#   - Keycloak (M1): el contenedor m1-keycloak, en el puerto 8080.
+# M6 corre con Node en la computadora (ver README.md de esta carpeta).
+#
+#   docker compose up -d --build --wait      (la primera vez tarda ~10-15 min)
+#   node demo.mjs                            (recorre un viaje de punta a punta)
+#   docker compose down -v                   (apaga y borra todo lo del laboratorio)
+#
+# Los repos de los otros grupos se buscan en "../../../otros grupos/". Si están en otro lugar,
+# definir G6_REPO y G10_REPO en un archivo .env de esta carpeta.
+name: lab-m6-m7-m8
+
+x-host: &host
+  # Desde un contenedor, "host.docker.internal" es la computadora: ahí están RabbitMQ y Keycloak.
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
+services:
+  # ---------------- M7 – Tarifas y Pagos (Grupo 6, Python) ----------------
+  m7-db:
+    image: postgres:16.15
+    environment:
+      POSTGRES_DB: m7
+      POSTGRES_USER: m7
+      POSTGRES_PASSWORD: m7-laboratorio
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U m7 -d m7"]
+      interval: 3s
+      retries: 20
+
+  m7-redis:
+    image: redis:7.4.1
+
+  m7-api:
+    <<: *host
+    build: ${G6_REPO:-../../../otros grupos/2026-06-TPI}/m7-tarifas
+    image: lab-m7-tarifas
+    ports:
+      - "8000:8000"   # Swagger: http://localhost:8000/docs
+    environment: &m7-entorno
+      DATABASE_URL: postgresql+psycopg://m7:m7-laboratorio@m7-db:5432/m7
+      # Los tokens se piden a localhost:8080, pero las claves se bajan por host.docker.internal.
+      KEYCLOAK_ISSUER_URI: http://localhost:8080/realms/ds-2026-realm
+      KEYCLOAK_JWKS_URI: http://host.docker.internal:8080/realms/ds-2026-realm/protocol/openid-connect/certs
+      AUTH_DISABLED: "false"
+      PASARELA_WEBHOOK_SECRET: secreto-del-laboratorio
+      # Crea una regla de tarifa para auto y otra para moto (sin reglas, M7 no puede cobrar).
+      CARGAR_REGLAS_INICIALES: "true"
+      REDIS_URL: redis://m7-redis:6379/0
+      OTEL_SDK_DISABLED: "true"
+      AVISAR_A_M8: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\" || exit 1"]
+      interval: 5s
+      start_period: 60s
+      retries: 10
+    depends_on:
+      m7-db: { condition: service_healthy }
+      m7-redis: { condition: service_started }
+
+  m7-consumidor:
+    # Mismo código que la API: escucha los eventos de M6 (cola m7.trips en m6.events).
+    <<: *host
+    image: lab-m7-tarifas
+    command: ["python", "-m", "app.eventos.consumidor"]
+    environment:
+      <<: *m7-entorno
+      RABBITMQ_URL: amqp://m6:m6@host.docker.internal:5672/%2F
+    depends_on:
+      m7-api: { condition: service_healthy }
+
+  # ---------------- M8 – Notificaciones y Documentos (Grupo 10, NestJS) ----------------
+  m8-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: m8_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d m8_db"]
+      interval: 3s
+      retries: 20
+
+  m8-redis:
+    image: redis:7-alpine
+
+  m8-mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"   # Los emails que manda M8: http://localhost:8025
+
+  m8:
+    <<: *host
+    build:
+      context: ${G10_REPO:-../../../otros grupos/2026-10-TPI}
+    image: lab-m8-notificaciones
+    ports:
+      - "3010:3000"   # Swagger: http://localhost:3010/api/docs
+    environment:
+      PORT: "3000"
+      NODE_ENV: development
+      API_PREFIX: api/v1
+      DATABASE_URL: postgresql://postgres:postgres@m8-postgres:5432/m8_db?schema=public
+      DIRECT_URL: postgresql://postgres:postgres@m8-postgres:5432/m8_db?schema=public
+      REDIS_HOST: m8-redis
+      REDIS_PORT: "6379"
+      # El mismo RabbitMQ que M6: M8 escucha m6.events.
+      RABBITMQ_URL: amqp://m6:m6@host.docker.internal:5672
+      SMTP_HOST: m8-mailpit
+      SMTP_PORT: "1025"
+      SMTP_SECURE: "false"
+      SMTP_FROM: soporte@movilidadurbana.local
+      # Tokens del Keycloak compartido (M1).
+      AUTH_JWKS_URI: http://host.docker.internal:8080/realms/ds-2026-realm/protocol/openid-connect/certs
+      AUTH_JWT_ISSUER: http://localhost:8080/realms/ds-2026-realm
+      # El realm no emite "aud": M8 acepta los clientes que llaman (azp). grupo-05 es M6.
+      AUTH_JWT_AUTHORIZED_PARTIES: grupo-05,grupo-04,grupo-06,m6-desarrollo
+      AUTH_SERVICE_ROLE_ALIASES: solicitud-be,viajes-be,tarifas-be,reservas-be
+      AUTH_DEV_TOKEN_PROVIDER_ENABLED: "false"
+    # Igual que en demo/integracion-m8: prepara Prisma y aplica las migraciones antes de arrancar.
+    user: root
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/api/v1/health || exit 1"]
+      interval: 5s
+      start_period: 180s
+      retries: 5
+    command: >-
+      sh -c "apk add --no-cache openssl >/dev/null &&
+             npx prisma generate --schema apps/backend/prisma/schema.prisma >/dev/null &&
+             npx prisma migrate deploy --schema apps/backend/prisma/schema.prisma &&
+             node apps/backend/dist/main"
+    depends_on:
+      m8-postgres: { condition: service_healthy }
+      m8-redis: { condition: service_started }
